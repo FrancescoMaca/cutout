@@ -1,0 +1,872 @@
+import SwiftUI
+import AppKit
+import Combine
+
+/// The island state machine. Every system event and user gesture goes through here.
+/// One `sequence` task owns timed presentations, so a new one always cancels the old one cleanly.
+@MainActor
+final class IslandModel: ObservableObject {
+    @Published private(set) var mode: IslandMode = .closed
+    @Published var selectedTab: IslandTab = .home
+    @Published private(set) var isHovered = false
+    @Published private(set) var pinchShowsCompact = true
+    @Published private(set) var showsAgentContent = false
+    @Published private(set) var displayedAgentEvent: AgentEvent?
+    @Published var showsMusicVolume = false
+    @Published var skipIndicator: String?
+    @Published var playPauseBounce = false
+    @Published var closedHeight: CGFloat = IslandHeightResolver.fallbackHeight
+    @Published var idleWidth: CGFloat = 190
+    @Published var hasHardwareNotch = false
+    /// How far the resting island reaches past the real notch, below it and to each side.
+    /// `closedHeight` and `idleWidth` include it.
+    @Published var notchOverhang: CGFloat = 0
+    /// True while the screen is locked or a video fills it. The island is empty and hidden
+    /// inside the notch.
+    @Published private(set) var isTucked = false
+    /// Why it's tucked. It comes back once none of these are left.
+    private var tuckReasons: Set<TuckReason> = []
+
+    nonisolated enum TuckReason: Sendable {
+        case screenLock
+        case fullScreenVideo
+        case test
+    }
+    /// How size changes are animated.
+    private(set) var resizeAnimation = IslandModel.spring
+
+    /// Set while a text field is in use, so the island does not close under the cursor.
+    var holdOpen = false
+    /// The pin button in the expanded header.
+    @Published var isPinned = false
+    /// The page that was pinned open when the island had to hide.
+    private var pinnedTabWhileHidden: IslandTab?
+    private var chargingAskedAt: Date?
+    /// True while the camera mirror fills the Home page.
+    @Published private(set) var showsMirror = false
+    /// True while lyrics fill the Music page.
+    @Published private(set) var showsLyrics = false
+    /// True once the timers have swapped places with the music in the hover preview.
+    @Published private(set) var peekChoice: PeekContent?
+    /// True while files are being dragged over the island.
+    @Published private(set) var isDropTargeted = false
+
+    nonisolated static let spring = Animation.interactiveSpring(duration: 0.5, extraBounce: 0.01, blendDuration: 0.125)
+    /// For shrinking. Fully damped, so it eases into the final size in one motion and never dips
+    /// below it, which would show the edges of the real notch.
+    nonisolated static let closingSpring = Animation.spring(response: 0.46, dampingFraction: 1)
+    nonisolated static let hoverSpring = Animation.interactiveSpring(duration: 0.28, extraBounce: 0.02)
+
+    let environment: AppEnvironment
+    private var settings: SettingsManager { environment.settings }
+    private var music: MusicManager { environment.music }
+
+    private var sequence: Task<Void, Never>?
+    private var closeTask: Task<Void, Never>?
+    private var hoverOpenTask: Task<Void, Never>?
+    private var isPointerInside = false
+    private var isMenuOpen = false
+    private var pendingToast: IslandMode?
+    private var pendingNetworkEvent = false
+    private var lastPreviewKey = ""
+    private var lastPauseDate: Date?
+    private var scrollGestureLocked = false
+    private var lastTrackSwipe = Date.distantPast
+    private var lastResize = Date.distantPast
+    private var pinnedForReading = false
+    private var cancellables = Set<AnyCancellable>()
+    private let launchDate = Date()
+
+    init(environment: AppEnvironment) {
+        self.environment = environment
+        bind()
+    }
+
+    // MARK: - Event wiring
+
+    private func bind() {
+        // @Published fires before the value is stored, so hop to the next main-queue turn before reading.
+        music.$trackTitle.map { _ in () }
+            .merge(with: music.$artistName.map { _ in () }, music.$isPlaying.map { _ in () })
+            .debounce(for: .milliseconds(250), scheduler: DispatchQueue.main)
+            .sink { [weak self] in self?.handleMusicChange() }
+            .store(in: &cancellables)
+
+        music.$outputVolumeEventID.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] id in
+                guard let self, id > 0, self.settings.showSoundStatus else { return }
+                self.presentHUD(.volume)
+            }
+            .store(in: &cancellables)
+
+        environment.brightness.$brightnessEventID.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.settings.showBrightnessStatus else { return }
+                self.presentHUD(.brightness)
+            }
+            .store(in: &cancellables)
+
+        environment.focus.$focusEventID.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.settings.showFocusAnimations else { return }
+                self.presentHUD(.focus(isActive: self.environment.focus.focusEventIsActive))
+            }
+            .store(in: &cancellables)
+
+        environment.network.$eventID.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.settings.showNetworkStatus else { return }
+                self.presentNetwork()
+            }
+            .store(in: &cancellables)
+
+        environment.agents.$eventID.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.handleAgentChange() }
+            .store(in: &cancellables)
+
+        environment.battery.$isCharging
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] isCharging in
+                guard let self, isCharging, self.settings.showBattery,
+                      Date().timeIntervalSince(self.launchDate) > 2 else { return }
+                self.presentCharging()
+            }
+            .store(in: &cancellables)
+
+        environment.bluetooth.connected
+            .sink { [weak self] device in self?.presentToast(.device(device)) }
+            .store(in: &cancellables)
+
+        environment.timer.finished
+            .sink { [weak self] in
+                guard let self else { return }
+                // The timer page already shows that it ended.
+                if self.mode == .expanded && self.selectedTab == .timer { return }
+                self.presentToast(.timerDone)
+            }
+            .store(in: &cancellables)
+
+        environment.notifications.received
+            .sink { [weak self] notification in self?.presentToast(.notification(notification)) }
+            .store(in: &cancellables)
+
+        environment.screenshots.captured
+            .sink { [weak self] item in self?.presentToast(.screenshot(item)) }
+            .store(in: &cancellables)
+
+        environment.clipboard.sensitiveSkipped
+            .sink { [weak self] in
+                guard let self, self.settings.warnWhenSensitiveSkipped else { return }
+                self.presentToast(.clipboardNotSaved)
+            }
+            .store(in: &cancellables)
+
+        // A pop-up menu from the island, such as the sound output, is a window of its own. The
+        // pointer is on it and not on the island, which must not close under it.
+        NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
+            .sink { [weak self] _ in self?.isMenuOpen = true }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)
+            .sink { [weak self] _ in self?.menuClosed() }
+            .store(in: &cancellables)
+
+        environment.testing.islandRequests
+            .sink { [weak self] request in self?.perform(request) }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - Testing
+
+    /// Popups asked for on the Testing page. They show even with their setting switched off.
+    private func perform(_ request: TestingCenter.IslandRequest) {
+        switch request {
+        case .charging:
+            presentCharging()
+        case .hud(let kind):
+            presentHUD(kind)
+        case .network:
+            presentNetwork()
+        case .hide(let seconds):
+            tuck(for: .test)
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                self?.reveal(from: .test)
+            }
+        case .open:
+            open(.home)
+        case .clipboardWarning:
+            presentToast(.clipboardNotSaved)
+        }
+    }
+
+    // MARK: - Priorities
+
+    /// An agent alert, or a panel the user is actively using, is never interrupted.
+    private var isBusy: Bool {
+        switch mode {
+        case .agent: return true
+        case .expanded: return isPointerInside || holdOpen || isPinned || isDropTargeted || isMenuOpen
+        default: return false
+        }
+    }
+
+    private func transition(to next: IslandMode, _ animation: Animation = IslandModel.spring) {
+        if next != .expanded {
+            showsMusicVolume = false
+            holdOpen = false
+            isPinned = false
+            pinnedForReading = false
+            isDropTargeted = false
+            showsMirror = false
+            showsLyrics = false
+            environment.camera.stop()
+        }
+        // The preview always opens with the soundboard put away.
+        if next != .peek { environment.discord.setShowsSoundboard(false) }
+        // While locked, macOS shows its own banners.
+        environment.notifications.setIslandCanShow(!isTucked && next != .expanded && next != .agent)
+        resizeAnimation = next == .closed || next == .pinch ? Self.closingSpring : Self.spring
+        withAnimation(animation) { mode = next }
+    }
+
+    private func run(_ body: @escaping @MainActor () async throws -> Void) {
+        sequence?.cancel()
+        closeTask?.cancel()
+        sequence = Task { try? await body() }
+    }
+
+    private func pause(_ seconds: Double) async throws {
+        try await Task.sleep(for: .seconds(seconds))
+        try Task.checkCancellation()
+    }
+
+    /// Called whenever the island settles back to closed.
+    private func deliverPending() {
+        guard !isTucked, mode == .closed else { return }
+
+        if environment.agents.currentEvent != nil {
+            presentAgent()
+        } else if let toast = pendingToast {
+            pendingToast = nil
+            presentToast(toast)
+        } else if let asked = chargingAskedAt, Date().timeIntervalSince(asked) < 8 {
+            presentCharging()
+        } else if pendingNetworkEvent {
+            presentNetwork()
+        }
+    }
+
+    private func settle(_ animation: Animation = IslandModel.closingSpring) {
+        closedAt = Date()
+        transition(to: .closed, animation)
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            self?.deliverPending()
+        }
+    }
+
+    // MARK: - Hiding
+
+    func tuck(for reason: TuckReason) {
+        // Hiding for a video or the lock screen isn't closing it. A pinned island comes back.
+        if mode == .expanded && isPinned { pinnedTabWhileHidden = selectedTab }
+        tuckReasons.insert(reason)
+        sequence?.cancel()
+        closeTask?.cancel()
+        hoverOpenTask?.cancel()
+        isPointerInside = false
+        isHovered = false
+        showsAgentContent = false
+        skipIndicator = nil
+        pinchShowsCompact = true
+        withAnimation(Self.closingSpring) { isTucked = true }
+        transition(to: .closed, Self.closingSpring)
+    }
+
+    func reveal(from reason: TuckReason) {
+        guard tuckReasons.remove(reason) != nil, tuckReasons.isEmpty, isTucked else { return }
+        resizeAnimation = Self.spring
+        withAnimation(Self.spring) { isTucked = false }
+        environment.notifications.setIslandCanShow(true)
+
+        if let tab = pinnedTabWhileHidden {
+            open(tab)
+            isPinned = true
+            return
+        }
+
+        // Anything that arrived in the meantime waits until the island is out.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(650))
+            self?.deliverPending()
+        }
+    }
+
+    // MARK: - Presentations
+
+    private func presentHUD(_ kind: StatusHUDKind) {
+        guard !isTucked, !isBusy else { return }
+
+        let hold: Double
+        if case .focus = kind { hold = settings.focusAnimationDuration } else { hold = 1.6 }
+
+        let previous = mode
+        run { [weak self] in
+            guard let self else { return }
+
+            switch previous {
+            case .hud:
+                // Already open: swap the content and restart the hold timer.
+                self.mode = .hud(kind)
+            case .pinch:
+                self.transition(to: .hud(kind), .smooth(duration: 0.42, extraBounce: 0))
+            default:
+                self.pinchShowsCompact = previous == .closed
+                self.transition(to: .pinch, .smooth(duration: 0.34, extraBounce: 0))
+                try await self.pause(0.34)
+                self.pinchShowsCompact = false
+                self.transition(to: .hud(kind), .smooth(duration: 0.42, extraBounce: 0))
+            }
+
+            try await self.pause(hold)
+            self.pinchShowsCompact = false
+            self.transition(to: .pinch, .smooth(duration: 0.34, extraBounce: 0))
+            try await self.pause(0.34)
+            self.pinchShowsCompact = true
+            self.settle(.smooth(duration: 0.64, extraBounce: 0))
+        }
+    }
+
+    private func presentNetwork() {
+        guard !isTucked, mode == .closed || mode == .musicPreview else {
+            pendingNetworkEvent = true
+            return
+        }
+        pendingNetworkEvent = false
+
+        run { [weak self] in
+            guard let self else { return }
+            self.transition(to: .networkClosed, .smooth(duration: 0.42, extraBounce: 0))
+            try await self.pause(0.42)
+            self.transition(to: .networkOpen)
+            try await self.pause(2.4)
+            self.transition(to: .networkClosed)
+            try await self.pause(0.5)
+            self.settle(.smooth(duration: 0.42, extraBounce: 0))
+        }
+    }
+
+    private func presentCharging() {
+        guard !isTucked, mode == .closed || mode == .musicPreview else {
+            // Behind another popup, it follows that one.
+            if mode != .expanded && mode != .peek { chargingAskedAt = Date() }
+            return
+        }
+        chargingAskedAt = nil
+
+        run { [weak self] in
+            guard let self else { return }
+            self.transition(to: .charging, .spring(response: 0.38, dampingFraction: 0.84))
+            try await self.pause(2.2)
+            self.settle()
+        }
+    }
+
+    private func presentToast(_ toast: IslandMode) {
+        let canShowNow = mode == .closed || mode == .musicPreview || mode == .charging || mode.isToast
+        // Don't swap a popup out from under the pointer.
+        guard !isTucked, canShowNow, !(mode.isToast && isPointerInside) else {
+            // A finished timer is never dropped, and nothing else may take its place in the queue.
+            if toast == .timerDone || (!isBusy && pendingToast != .timerDone) { pendingToast = toast }
+            return
+        }
+
+        run { [weak self] in
+            guard let self else { return }
+            self.transition(to: toast)
+            switch toast {
+            case .screenshot: try await self.pause(4)
+            case .notification: try await self.pause(5)
+            case .clipboardNotSaved: try await self.pause(6)
+            default: try await self.pause(2.8)
+            }
+            // Keep it up while the pointer is on it, e.g. while dragging the screenshot away.
+            while self.isPointerInside || NSEvent.pressedMouseButtons != 0 {
+                try await self.pause(0.3)
+            }
+            self.settle()
+        }
+    }
+
+    private func handleAgentChange() {
+        if environment.agents.currentEvent != nil {
+            // If the user is in the panel, the alert is delivered as soon as it closes.
+            if mode == .expanded && isBusy { return }
+            presentAgent()
+        } else if mode == .agent {
+            run { [weak self] in
+                guard let self else { return }
+                try await self.pause(0.6)
+                withAnimation(.easeOut(duration: 0.16)) { self.showsAgentContent = false }
+                try await self.pause(0.12)
+                self.displayedAgentEvent = nil
+                self.settle()
+            }
+        }
+    }
+
+    private func presentAgent() {
+        guard !isTucked, let event = environment.agents.currentEvent else { return }
+
+        run { [weak self] in
+            guard let self else { return }
+            self.showsAgentContent = false
+            self.displayedAgentEvent = event
+            self.transition(to: .agent)
+            try await self.pause(0.09)
+            withAnimation(.smooth(duration: 0.3, extraBounce: 0)) { self.showsAgentContent = true }
+        }
+    }
+
+    // MARK: - Music
+
+    private func handleMusicChange() {
+        guard settings.showMusic, music.hasNowPlayingContent else {
+            if mode == .musicPreview { settle() }
+            return
+        }
+
+        guard music.isPlaying else {
+            lastPauseDate = lastPauseDate ?? Date()
+            if mode == .musicPreview { settle() }
+            return
+        }
+
+        let resumedAfterLongPause = lastPauseDate.map { Date().timeIntervalSince($0) >= 15 } ?? false
+        lastPauseDate = nil
+
+        let key = "\(music.trackTitle)|\(music.artistName)"
+        guard key != lastPreviewKey || resumedAfterLongPause else { return }
+        lastPreviewKey = key
+
+        // The popup would cover a call, or a timer shown beside the music, and squeeze the island
+        // narrow and back. The closed island already shows the new artwork.
+        let sharesWithTimer = settings.maxLiveActivities > 1 && environment.timer.showsInIsland
+        // With lyrics under the notch, the new song's words take that place.
+        guard environment.calls.call == nil, !sharesWithTimer, !environment.notchLyrics.isActive else { return }
+
+        guard !isTucked, mode == .closed || mode == .musicPreview else { return }
+
+        let duration = settings.musicPreviewDuration
+        run { [weak self] in
+            guard let self else { return }
+            self.transition(to: .musicPreview)
+            try await self.pause(duration)
+            while self.isPointerInside {
+                try await self.pause(0.3)
+            }
+            self.settle()
+        }
+    }
+
+    func togglePlay() {
+        guard music.isControllable else { return }
+        playPauseBounce = true
+        music.togglePlay()
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(180))
+            self?.playPauseBounce = false
+        }
+    }
+
+    private func flashSkipIndicator(_ symbol: String) {
+        withAnimation(.easeInOut(duration: 0.16)) { skipIndicator = symbol }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(320))
+            withAnimation(.easeOut(duration: 0.18)) { self?.skipIndicator = nil }
+        }
+    }
+
+    // MARK: - User interaction
+
+    func open(_ tab: IslandTab? = nil) {
+        // Opened by hand while hidden, the old pin no longer applies.
+        pinnedTabWhileHidden = nil
+        // Asking for the island outranks hiding it for a video.
+        if tuckReasons == [.fullScreenVideo] { reveal(from: .fullScreenVideo) }
+        guard !isTucked else { return }
+        sequence?.cancel()
+        closeTask?.cancel()
+        if let tab { selectedTab = tab }
+        lastResize = Date()
+        performHaptic()
+        transition(to: .expanded)
+        if !isPointerInside { scheduleClose(after: 2.0) }
+    }
+
+    func close() {
+        sequence?.cancel()
+        closeTask?.cancel()
+        settle()
+    }
+
+    func select(_ tab: IslandTab) {
+        guard tab != selectedTab else { return }
+        holdOpen = false
+        showsMusicVolume = false
+        if showsMirror { setMirror(false) }
+        showsLyrics = false
+        lastResize = Date()
+        performHaptic()
+        withAnimation(Self.spring) { selectedTab = tab }
+    }
+
+    /// When the island last began to close.
+    private var closedAt = Date.distantPast
+
+    /// While the island is still shrinking its hover area is still large, so a pointer passing
+    /// through the old area (over browser tabs, say) must not open it again. Only the notch counts.
+    private var isClosingAwayFromNotch: Bool {
+        guard Date().timeIntervalSince(closedAt) < 0.7 else { return false }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return false }
+        let halfWidth = idleWidth / 2 + 12
+        let overNotch = abs(mouse.x - screen.frame.midX) <= halfWidth && mouse.y >= screen.frame.maxY - closedHeight - 6
+        return !overNotch
+    }
+
+    func handleHover(_ hovering: Bool) {
+        guard !isTucked, isPointerInside != hovering else { return }
+        isPointerInside = hovering
+        withAnimation(Self.hoverSpring) { isHovered = hovering }
+        hoverOpenTask?.cancel()
+
+        if hovering {
+            closeTask?.cancel()
+            guard mode == .closed || mode == .musicPreview || mode == .charging else { return }
+            guard !isClosingAwayFromNotch else { return }
+
+            // A short rest, so sweeping past on the way to the menu bar does nothing.
+            let opensFully = settings.openOnHover
+            hoverOpenTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(opensFully ? 260 : 130))
+                guard !Task.isCancelled, let self, self.isPointerInside, NSEvent.pressedMouseButtons == 0,
+                      self.mode == .closed || self.mode == .musicPreview || self.mode == .charging,
+                      !self.isClosingAwayFromNotch else { return }
+                if opensFully { self.open() } else { self.peek() }
+            }
+        } else if mode == .expanded {
+            // Just after a resize the pointer can be left outside without having moved away.
+            scheduleClose(after: Date().timeIntervalSince(lastResize) < 0.8 ? 1.2 : 0.2)
+        } else if mode == .peek {
+            schedulePeekEnd()
+        }
+    }
+
+    // MARK: Hover preview
+
+    private func peek() {
+        sequence?.cancel()
+        closeTask?.cancel()
+        performHaptic()
+        peekChoice = nil
+        transition(to: .peek)
+    }
+
+    /// Puts one thing in the middle of the hover preview, and the rest beside the notch.
+    func showInPeek(_ content: PeekContent) {
+        lastResize = Date()
+        performHaptic()
+        resizeAnimation = Self.spring
+        withAnimation(Self.spring) { peekChoice = content }
+    }
+
+    private func schedulePeekEnd() {
+        closeTask?.cancel()
+        // Just after a resize the pointer can be left outside without having moved away.
+        let wait = Date().timeIntervalSince(lastResize) < 0.8 ? 1200 : 220
+        closeTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(wait))
+            guard !Task.isCancelled, let self, self.mode == .peek, !self.isPointerInside, !self.isMenuOpen else { return }
+
+            // Stay while the progress bar is being dragged.
+            if NSEvent.pressedMouseButtons != 0 {
+                self.schedulePeekEnd()
+            } else {
+                self.settle()
+            }
+        }
+    }
+
+    /// What the hover preview should be about: whatever was picked beside the notch, otherwise
+    /// the music, a call or the timers, in that order. Paused music comes after a call.
+    var peekContent: PeekContent {
+        var running: [PeekContent] = []
+        let hasMusic = settings.showMusic && music.hasNowPlayingContent
+        if hasMusic && music.isPlaying { running.append(.music) }
+        if environment.calls.call != nil { running.append(.call) }
+        if hasMusic && !music.isPlaying { running.append(.music) }
+        if environment.timer.showsInIsland { running.append(.timer) }
+        if let peekChoice, running.contains(peekChoice) { return peekChoice }
+        return running.first ?? .status
+    }
+
+    func setMirror(_ visible: Bool) {
+        lastResize = Date()
+        withAnimation(Self.spring) { showsMirror = visible }
+        if visible {
+            environment.camera.start()
+        } else {
+            environment.camera.stop()
+        }
+    }
+
+    /// A page changed height by itself. The pointer may be left outside without having moved.
+    func noteResize() {
+        lastResize = Date()
+    }
+
+    func setLyrics(_ visible: Bool) {
+        // The island changes size, so allow the pointer time to catch up.
+        lastResize = Date()
+        showsMusicVolume = false
+        withAnimation(Self.spring) { showsLyrics = visible }
+    }
+
+    /// Switches the two lines under the closed island on or off.
+    func toggleNotchLyrics() {
+        lastResize = Date()
+        performHaptic()
+        settings.notchLyrics.toggle()
+    }
+
+    /// From the whole song back to the two lines under the closed island.
+    func collapseLyrics() {
+        performHaptic()
+        settings.notchLyrics = true
+        close()
+    }
+
+    /// The whole song's words, on the Music page.
+    func openFullLyrics() {
+        open(.music)
+        setLyrics(true)
+    }
+
+    func openPlayerApp() {
+        music.openCurrentPlayerApp()
+        close()
+    }
+
+    private func scheduleClose(after seconds: Double) {
+        closeTask?.cancel()
+        closeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self,
+                  self.mode == .expanded, !self.isPointerInside, !self.holdOpen,
+                  !self.isPinned, !self.isDropTargeted, !self.isMenuOpen else { return }
+
+            // A pressed button usually means a drag out of the island is in progress.
+            if NSEvent.pressedMouseButtons != 0 {
+                self.scheduleClose(after: 0.3)
+            } else {
+                self.close()
+            }
+        }
+    }
+
+    /// Dragging files onto the island opens the shelf.
+    func setDropTargeted(_ targeted: Bool) {
+        if targeted {
+            guard acceptsFileDrop else { return }
+            if mode != .expanded {
+                open(.shelf)
+            } else if selectedTab != .shelf {
+                select(.shelf)
+            }
+            closeTask?.cancel()
+            isDropTargeted = true
+        } else if isDropTargeted {
+            isDropTargeted = false
+            if !isPointerInside { scheduleClose(after: 0.6) }
+        }
+    }
+
+    func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard acceptsFileDrop else { return false }
+        let accepted = environment.shelf.accept(providers)
+        // Stay open long enough to see the file land.
+        if !isPointerInside && mode == .expanded { scheduleClose(after: 2.5) }
+        return accepted
+    }
+
+    /// Dragging a screenshot out of the island must not count as dropping it on the shelf.
+    private var acceptsFileDrop: Bool {
+        if case .screenshot = mode { return false }
+        return !(mode == .expanded && selectedTab == .screenshots)
+    }
+
+    /// Reading a script should not close the island when the pointer wanders off, so it pins itself.
+    /// The pin shows in the header and can be switched off.
+    func setReadingPin(_ reading: Bool) {
+        // Moving between the editor and the reader resizes the island, so allow the pointer time to catch up.
+        lastResize = Date()
+        if reading {
+            guard !isPinned else { return }
+            isPinned = true
+            pinnedForReading = true
+        } else if pinnedForReading {
+            pinnedForReading = false
+            isPinned = false
+            if !isPointerInside { scheduleClose(after: 1.5) }
+        }
+    }
+
+    private func menuClosed() {
+        guard isMenuOpen else { return }
+        isMenuOpen = false
+        // Whatever was waiting for the menu to close can go on.
+        if mode == .peek {
+            schedulePeekEnd()
+        } else if mode == .expanded, !isPointerInside {
+            scheduleClose(after: 0.4)
+        }
+    }
+
+    func togglePin() {
+        performHaptic()
+        pinnedForReading = false
+        isPinned.toggle()
+    }
+
+    /// Called when the panel loses keyboard focus (the user clicked somewhere else).
+    func releaseKeyboardHold() {
+        guard holdOpen else { return }
+        holdOpen = false
+        if !isPointerInside { scheduleClose(after: 0.15) }
+    }
+
+    func handleClick() {
+        switch mode {
+        case .agent:
+            openAgentSourceApp(displayedAgentEvent)
+        case .screenshot:
+            open(.screenshots)
+        case .device:
+            open(.devices)
+        case .timerDone:
+            open(.timer)
+        case .notification(let notification):
+            environment.notifications.open(notification)
+            close()
+        case .clipboardNotSaved:
+            close()
+            environment.openSettings(highlighting: .sensitiveHandling)
+        case .musicPreview:
+            open(.music)
+        case .peek:
+            switch peekContent {
+            // Only the Open button switches to the calling app. The background opens the island.
+            case .call:
+                if settings.showMusic && music.hasNowPlayingContent {
+                    open(.music)
+                } else {
+                    open(environment.timer.showsInIsland ? .timer : .home)
+                }
+            case .music: open(.music)
+            case .timer: open(.timer)
+            case .status: open(.home)
+            }
+        case .closed where environment.notchLyrics.showsStrip:
+            open(.music)
+        default:
+            // If the closed island is counting, clicking it should land on the timer.
+            open(environment.timer.showsInIsland ? .timer : nil)
+        }
+    }
+
+    /// The Open button on the call preview.
+    func openCallApp() {
+        environment.calls.openApp()
+        close()
+    }
+
+    /// Compact island gestures: swipe down opens, swipe sideways changes track.
+    func handleScroll(deltaX: CGFloat, deltaY: CGFloat) {
+        if abs(deltaX) <= 2 && abs(deltaY) <= 2 {
+            scrollGestureLocked = false
+            return
+        }
+        guard !scrollGestureLocked, !isOverSoundboard else { return }
+
+        if abs(deltaX) > abs(deltaY) {
+            guard abs(deltaX) > 14, mode == .closed || mode == .musicPreview || mode == .peek,
+                  settings.showMusic, music.hasNowPlayingContent, music.isControllable,
+                  Date().timeIntervalSince(lastTrackSwipe) >= 0.75 else { return }
+            scrollGestureLocked = true
+            lastTrackSwipe = Date()
+            performHaptic()
+            if deltaX < 0 {
+                flashSkipIndicator("forward.fill")
+                music.nextTrack()
+            } else {
+                flashSkipIndicator("backward.fill")
+                music.previousTrack()
+            }
+        } else if deltaY > 8 && !isOverScrollingTimers {
+            scrollGestureLocked = true
+            open()
+        }
+    }
+
+    /// There, scrolling moves the list rather than opening the island.
+    private var isOverScrollingTimers: Bool {
+        mode == .peek && peekContent == .timer
+            && environment.timer.activeCount > IslandLayout.peekTimerMaxRows
+    }
+
+    /// Scrolling there moves through the sounds.
+    private var isOverSoundboard: Bool {
+        mode == .peek && peekContent == .call && environment.discord.cardSize(for: environment.calls.call) == .soundboard
+    }
+
+    func performHaptic() {
+        guard settings.enableHaptics else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+    }
+
+    // MARK: - Agents
+
+    private func openAgentSourceApp(_ event: AgentEvent?) {
+        guard let source = event?.source.lowercased() else { return }
+
+        let identifiers: [String]
+        switch source {
+        case "codex": identifiers = ["com.openai.codex"]
+        case "cursor": identifiers = ["com.todesktop.230313mzl4w4u92", "com.cursor.Cursor"]
+        // Claude Code runs in a terminal or editor, so try the common hosts that are already running.
+        default: identifiers = ["com.mitchellh.ghostty", "com.googlecode.iterm2", "dev.warp.Warp-Stable",
+                                "com.microsoft.VSCode", "com.apple.Terminal"]
+        }
+
+        let running = NSWorkspace.shared.runningApplications
+        for identifier in identifiers {
+            if let app = running.first(where: { $0.bundleIdentifier == identifier }) {
+                app.activate(options: [.activateAllWindows])
+                return
+            }
+        }
+
+        if source != "claude",
+           let url = identifiers.lazy.compactMap({ NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }).first {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+}

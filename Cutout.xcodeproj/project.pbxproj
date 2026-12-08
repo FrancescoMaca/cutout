@@ -1,0 +1,138 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		C0710000000000000000000B = {isa = PBXBuildFile; productRef = C0710000000000000000000E; };
+		C0710000000000000000000C = {isa = PBXBuildFile; productRef = C0710000000000000000000E; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		C0710000000000000000000A = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (C0710000000000000000000C, ); name = "Embed Frameworks"; runOnlyForDeploymentPostprocessing = 0; };
+		C07100000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cutout.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C07100000000000000000016 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C07100000000000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = Cutout; sourceTree = "<group>"; };
+		C07100000000000000000002 = {isa = PBXGroup; children = (C07100000000000000000003, C07100000000000000000015, C07100000000000000000004, ); sourceTree = "<group>"; };
+		C07100000000000000000015 = {isa = PBXGroup; children = (C07100000000000000000016, ); path = Config; sourceTree = "<group>"; };
+		C07100000000000000000004 = {isa = PBXGroup; children = (C07100000000000000000005, ); name = Products; sourceTree = "<group>"; };
+		C07100000000000000000006 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C07100000000000000000010;
+			buildPhases = (C07100000000000000000007, C07100000000000000000008, C07100000000000000000009, C0710000000000000000000A, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (C07100000000000000000003, );
+			name = Cutout;
+			packageProductDependencies = (C0710000000000000000000E, );
+			productName = Cutout;
+			productReference = C07100000000000000000005;
+			productType = "com.apple.product-type.application";
+		};
+		C07100000000000000000001 = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2600; LastUpgradeCheck = 2600; };
+			buildConfigurationList = C0710000000000000000000F;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base, );
+			mainGroup = C07100000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (C0710000000000000000000D, );
+			preferredProjectObjectVersion = 77;
+			productRefGroup = C07100000000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (C07100000000000000000006, );
+		};
+		C07100000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		C07100000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (C0710000000000000000000B, ); runOnlyForDeploymentPostprocessing = 0; };
+		C07100000000000000000009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		C07100000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 14.6;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		C07100000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.6;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		C07100000000000000000013 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Cutout/Cutout.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.swondi.cutout;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OBJC_BRIDGING_HEADER = "Cutout/App/Cutout-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		C07100000000000000000014 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Cutout/Cutout.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks");
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.swondi.cutout;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OBJC_BRIDGING_HEADER = "Cutout/App/Cutout-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		C0710000000000000000000F = {isa = XCConfigurationList; buildConfigurations = (C07100000000000000000011, C07100000000000000000012, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		C07100000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (C07100000000000000000013, C07100000000000000000014, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		C0710000000000000000000D = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/ejbills/mediaremote-adapter.git"; requirement = {kind = revision; revision = a6d707dd19f1204b831531760b116b621afe7a6b; }; };
+		C0710000000000000000000E = {isa = XCSwiftPackageProductDependency; package = C0710000000000000000000D; productName = MediaRemoteAdapter; };
+	};
+	rootObject = C07100000000000000000001;
+}

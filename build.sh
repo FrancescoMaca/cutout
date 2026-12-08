@@ -1,0 +1,96 @@
+#!/bin/sh
+# Builds Cutout.app into ./build. Pass "run" to launch it afterwards, or "share" to put
+# a zipped copy on the Desktop to send to someone.
+set -e
+cd "$(dirname "$0")"
+
+if ! xcodebuild -version >/dev/null 2>&1; then
+    echo "Full Xcode is required. If it is installed, run:"
+    echo "  sudo xcode-select -s /Applications/Xcode.app"
+    exit 1
+fi
+
+mkdir -p build
+
+# The password vault's tests. Nothing gets built if any of them fails.
+if ! xcrun swiftc -O -target "$(uname -m)-apple-macos14.6" -o build/vault-tests \
+        Cutout/Features/Passwords/Core/*.swift Tests/VaultTests/main.swift > build/tests.log 2>&1; then
+    cat build/tests.log
+    echo "Building the vault tests failed. Full log: build/tests.log"
+    exit 1
+fi
+if ! build/vault-tests >> build/tests.log 2>&1; then
+    cat build/tests.log
+    echo "The vault tests failed, so Cutout wasn't built. Full log: build/tests.log"
+    exit 1
+fi
+tail -n 1 build/tests.log
+
+if ! xcodebuild -project Cutout.xcodeproj -scheme Cutout -configuration Release \
+        -derivedDataPath build/DerivedData build > build/build.log 2>&1; then
+    echo "Build failed. Errors:"
+    grep -E "error:|BUILD FAILED" build/build.log | sort -u
+    echo "Full log: build/build.log"
+    exit 1
+fi
+
+rm -rf build/Cutout.app
+cp -R build/DerivedData/Build/Products/Release/Cutout.app build/Cutout.app
+
+# The small program that runs as root to control the fans. Xcode doesn't build it.
+mkdir -p build/Cutout.app/Contents/Helpers
+HELPER=build/Cutout.app/Contents/Helpers/cutout-fan-helper
+if ! xcrun swiftc -O -target "$(uname -m)-apple-macos14.6" -o "$HELPER" \
+        Helper/main.swift Helper/FanHelper.swift Helper/FanHardware.swift Helper/FanService.swift \
+        Cutout/Features/SystemMonitor/SMC.swift Cutout/Features/Fans/FanProtocol.swift; then
+    echo "Building the fan helper failed."
+    exit 1
+fi
+
+# Sees the players macOS doesn't call current (see PlayerWatch.m). Xcode doesn't build it either.
+WATCH=build/Cutout.app/Contents/Resources/PlayerWatch.dylib
+if ! xcrun clang -dynamiclib -fobjc-arc -O2 -target "$(uname -m)-apple-macos14.6" \
+        -framework Foundation -framework AppKit -o "$WATCH" PlayerWatch/PlayerWatch.m; then
+    echo "Building the player watcher failed."
+    exit 1
+fi
+cp PlayerWatch/players.pl build/Cutout.app/Contents/Resources/players.pl
+
+# macOS ties permissions such as Accessibility to the app's signature. The default "run locally"
+# signature changes with every build, so sign with a certificate that stays the same if there is one.
+find_identity() {
+    security find-identity $2 -p codesigning 2>/dev/null |
+        awk -v name="\"$1" 'index($0, name) { print $2; exit }'
+}
+IDENTITY=$(find_identity "Cutout Dev")
+[ -n "$IDENTITY" ] || IDENTITY=$(find_identity "Apple Development" -v)
+
+# Adding the helper means signing again, even without a certificate ("-" is the local signature).
+codesign --force --sign "${IDENTITY:--}" "$HELPER"
+codesign --force --sign "${IDENTITY:--}" "$WATCH"
+codesign --force --sign "${IDENTITY:--}" build/Cutout.app/Contents/Frameworks/MediaRemoteAdapter.framework
+# The hardened runtime stops other programs attaching a debugger to Cutout or injecting code
+# into it, which protects the password vault while it's unlocked.
+codesign --force --options runtime --sign "${IDENTITY:--}" --entitlements Cutout/Cutout.entitlements build/Cutout.app
+
+if [ -n "$IDENTITY" ]; then
+    echo "Signed with a fixed certificate, so permissions carry over between builds."
+else
+    echo "Note: no signing certificate found, so macOS may forget permissions after each build."
+    echo "See \"Keeping permissions between builds\" in README.md."
+fi
+
+echo "Built build/Cutout.app"
+
+if [ "$1" = "share" ]; then
+    # ditto keeps the links and permissions inside the app intact, so its signature survives.
+    rm -f "$HOME/Desktop/Cutout.zip"
+    ditto -c -k --keepParent build/Cutout.app "$HOME/Desktop/Cutout.zip"
+    echo "Put Cutout.zip on your Desktop."
+fi
+
+if [ "$1" = "run" ]; then
+    # Quit a running copy first, otherwise the old build stays on screen.
+    pkill -x Cutout && sleep 1 || true
+    open build/Cutout.app
+fi

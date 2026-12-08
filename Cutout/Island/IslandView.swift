@@ -1,0 +1,428 @@
+import SwiftUI
+import AppKit
+import Combine
+import UniformTypeIdentifiers
+
+struct IslandView: View {
+    @ObservedObject var model: IslandModel
+    @ObservedObject var settings: SettingsManager
+    @ObservedObject var music: MusicManager
+    @ObservedObject var battery: BatteryManager
+    @ObservedObject var brightness: BrightnessManager
+    @ObservedObject var network: NetworkStatusManager
+    @ObservedObject var keepAwake: KeepAwakeManager
+    @ObservedObject var timer: TimerManager
+    @ObservedObject var prompter: PrompterManager
+    @ObservedObject var calls: CallMonitor
+    @ObservedObject var discord: DiscordManager
+    @ObservedObject var lyrics: NotchLyrics
+
+    private var showsMusic: Bool { settings.showMusic && music.hasNowPlayingContent }
+
+    private var runningActivities: [IdleArrangement.Activity] {
+        var running: [IdleArrangement.Activity] = []
+        if calls.call != nil { running.append(.call) }
+        if timer.showsInIsland { running.append(.timer) }
+        if showsMusic { running.append(.music) }
+        return running
+    }
+
+    /// Calls, music and timers normally take over the closed island, as many at once as the
+    /// setting allows. Chosen items can stay beside them.
+    private var idleArrangement: IdleArrangement {
+        let limit = min(max(settings.maxLiveActivities, 1), IdleArrangement.maxActivities)
+        let activities = Array(runningActivities.prefix(limit))
+        let showsItems = activities.isEmpty || settings.keepIdleItemsDuringActivity
+
+        return IdleArrangement(
+            left: showsItems ? available(settings.idleItems(on: .left)) : [],
+            right: showsItems ? available(settings.idleItems(on: .right)) : [],
+            activities: activities,
+            showsKeepAwake: keepAwake.isActive && showsItems && activities.isEmpty
+        ).fitted()
+    }
+
+    private func available(_ items: [IdleItem]) -> [IdleItem] {
+        items.filter { item in
+            switch item {
+            case .battery: return battery.isBatteryAvailable
+            case .weather: return settings.enableWeather
+            default: return true
+            }
+        }
+    }
+
+    private var layout: IslandLayout {
+        IslandLayout(
+            mode: model.mode,
+            closedHeight: model.closedHeight,
+            configuredWidth: CGFloat(settings.islandWidth),
+            idleWidth: model.idleWidth,
+            idle: idleArrangement,
+            isHovered: model.isHovered,
+            showsVolumeSlider: model.showsMusicVolume && model.selectedTab == .music && showsMusic,
+            showsAppVolume: music.routablePlayerID != nil,
+            tab: settings.isAvailable(model.selectedTab) ? model.selectedTab : .home,
+            showsMirror: model.showsMirror,
+            showsLyrics: model.showsLyrics && model.selectedTab == .music && showsMusic
+                && lyrics.offersLyrics(),
+            showsLyricsStrip: lyrics.showsStrip && showsMusic,
+            hasLyricsLines: lyrics.content != .off && showsMusic,
+            hasMusicPlayer: showsMusic,
+            timerCount: timer.items.count,
+            activeTimerCount: timer.activeCount,
+            peekActivities: runningActivities,
+            peekContent: model.peekContent,
+            discordCard: discord.cardSize(for: calls.call),
+            isReadingPrompt: prompter.isReading && prompter.hasText,
+            isTucked: model.isTucked,
+            hasHardwareNotch: model.hasHardwareNotch,
+            notchOverhang: model.notchOverhang
+        )
+    }
+
+    var body: some View {
+        let layout = self.layout
+        let size = layout.size
+        let showsGlass = self.showsGlass(layout)
+
+        ZStack(alignment: .top) {
+            Color.clear
+                .allowsHitTesting(false)
+
+            // The size of the resting island, which never moves. Whatever the island above it is
+            // doing, the real notch's edges stay covered.
+            IslandShape(cornerRadius: backingRadius)
+                .fill(.black)
+                .frame(
+                    width: model.isTucked ? layout.size.width + 16 : model.idleWidth + 2 * backingRadius,
+                    height: model.isTucked ? layout.size.height : model.closedHeight
+                )
+                .allowsHitTesting(false)
+                .animation(model.resizeAnimation, value: model.isTucked)
+
+            IslandGlassBackdrop(
+                width: size.width,
+                height: size.height,
+                cornerRadius: layout.cornerRadius,
+                scale: layout.hoverScale,
+                top: model.closedHeight,
+                material: surfaceTheme(layout).material,
+                isShowing: showsGlass
+            )
+            // Timed exactly like the island, which it has to stay under.
+            .animation(model.resizeAnimation, value: size.width)
+            .animation(model.resizeAnimation, value: size.height)
+            .animation(model.resizeAnimation, value: layout.cornerRadius)
+
+            IslandContainerView(
+                size: size,
+                cornerRadius: layout.cornerRadius,
+                shadowOpacity: castsShadow ? 0.2 : 0,
+                glass: glass(layout, isShowing: showsGlass)
+            ) {
+                if model.mode == .expanded && layout.tab == .weather && !model.isTucked {
+                    // The sky sits over the island's own background and under the page.
+                    WeatherBackdrop(weather: model.environment.weather, size: size,
+                                    cornerRadius: layout.cornerRadius, solidHeight: model.closedHeight)
+                        .transition(.opacity)
+                }
+                if !model.isTucked {
+                    content(layout)
+                        // Leaves at once on locking, and fades back in as the island grows.
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                }
+            }
+            .frame(width: size.width + layout.cornerRadius * 2, height: size.height, alignment: .top)
+            .clipShape(IslandShape(cornerRadius: layout.cornerRadius))
+            .overlay(alignment: .top) {
+                // The faint rim that brightens on hover over the empty notch.
+                if layout.usesIdleNotch {
+                    RoundedRectangle(cornerRadius: layout.cornerRadius)
+                        .strokeBorder(Color.white.opacity(model.isHovered ? 0.09 : 0.04), lineWidth: 1)
+                        .frame(width: size.width, height: size.height)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .top) {
+                if !model.isTucked, let color = settings.edgeColor.color(automatic: activityColor(layout)) {
+                    IslandEdgeGlow(cornerRadius: layout.cornerRadius, color: color)
+                        .frame(width: size.width + layout.cornerRadius * 2, height: size.height)
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: layout.cornerRadius))
+            .overlay { gestureLayer }
+            .shadow(color: .black.opacity(model.isTucked ? 0 : 0.12), radius: 12)
+            .scaleEffect(layout.hoverScale, anchor: .top)
+            .onHover { model.handleHover($0) }
+            .onDrop(of: [.fileURL], isTargeted: Binding(
+                get: { model.isDropTargeted },
+                set: { model.setDropTargeted($0) }
+            )) { providers in
+                model.handleDrop(providers)
+            }
+            .animation(model.resizeAnimation, value: size.width)
+            .animation(model.resizeAnimation, value: size.height)
+            .animation(model.resizeAnimation, value: layout.cornerRadius)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea()
+        .preferredColorScheme(.dark)
+    }
+
+    /// The notch's own tight corners, where there is one to cover. Elsewhere the backing has to
+    /// be as round as the island, or its corners would show around it.
+    private var backingRadius: CGFloat {
+        model.hasHardwareNotch || model.isTucked ? 8 : 12
+    }
+
+    /// The color of what the island is showing: the thing in the middle of the preview or the
+    /// open page, and otherwise the most important thing going on.
+    private func activityColor(_ layout: IslandLayout) -> Color {
+        let shown: IdleArrangement.Activity?
+        switch (model.mode, layout.tab) {
+        case (.peek, _):
+            switch layout.peekContent {
+            case .call: shown = .call
+            case .music: shown = .music
+            case .timer: shown = .timer
+            case .status: shown = nil
+            }
+        case (.expanded, .music) where showsMusic: shown = .music
+        case (.expanded, .timer) where timer.showsInIsland: shown = .timer
+        case (.musicPreview, _): shown = .music
+        default: shown = runningActivities.first
+        }
+
+        switch shown {
+        case .call?: return .green
+        case .timer?: return .orange
+        case .music?: return music.waveformColor
+        case nil: return IslandEdgeColor.resting
+        }
+    }
+
+    /// What the open island is drawn on right now. The playing song can have a look of its own.
+    private func surfaceTheme(_ layout: IslandLayout) -> IslandTheme {
+        let showsSong: Bool
+        switch model.mode {
+        case .expanded: showsSong = layout.tab == .music
+        case .peek: showsSong = layout.peekContent == .music
+        default: showsSong = false
+        }
+        return settings.songGlowOnMusic && showsSong && showsMusic ? .songGlow : settings.islandTheme
+    }
+
+    /// Whether the island is somewhere that gets glass.
+    private func showsGlass(_ layout: IslandLayout) -> Bool {
+        let isOpen = model.mode == .expanded || (model.mode == .peek && settings.glassOnPreview)
+        // With Reduce transparency on, the blur turns flat gray, so the island stays black.
+        let isAllowed = !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        return surfaceTheme(layout).isGlass && isOpen && isAllowed && !model.isTucked
+    }
+
+    private func glass(_ layout: IslandLayout, isShowing: Bool) -> IslandGlass? {
+        let theme = surfaceTheme(layout)
+        guard theme.isGlass else { return nil }
+        return IslandGlass(theme: theme, clarity: settings.glassClarity,
+                           solidHeight: model.closedHeight + 6, tint: music.waveformColor,
+                           isShowing: isShowing)
+    }
+
+    private var castsShadow: Bool {
+        switch model.mode {
+        case .expanded, .peek, .charging, .notification, .clipboardNotSaved: return true
+        case .closed: return lyrics.showsStrip && showsMusic
+        default: return false
+        }
+    }
+
+    /// Click and swipe handling for the compact states. The expanded panel handles its own input.
+    @ViewBuilder
+    private var gestureLayer: some View {
+        if model.mode != .expanded {
+            ZStack {
+                // The hover preview has its own buttons, and screenshot toasts their own drag gesture.
+                if model.mode == .peek {
+                    EmptyView()
+                } else if case .screenshot = model.mode {
+                    EmptyView()
+                } else {
+                    IslandClickCatcher { model.handleClick() }
+                }
+
+                ScrollSwipeCatcher { x, y in
+                    model.handleScroll(deltaX: x, deltaY: y)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ layout: IslandLayout) -> some View {
+        switch model.mode {
+        case .closed:
+            compact(layout)
+        case .pinch:
+            if model.pinchShowsCompact { compact(layout) }
+        case .expanded:
+            ExpandedIslandView(model: model, layout: layout)
+                .offset(y: model.closedHeight)
+                .transition(.scale(scale: 0.9).combined(with: .opacity).combined(with: .offset(y: -20)))
+                .zIndex(3)
+        case .peek:
+            // It slides its own content in, so that what stays beside the notch holds still.
+            PeekView(model: model, size: layout.size, content: layout.peekContent)
+                .transition(.opacity)
+        case .musicPreview:
+            PreviewMusicView(
+                artwork: music.artworkImage,
+                appIcon: music.sourceIcon,
+                combinedPreviewText: previewText,
+                waveformColor: music.waveformColor,
+                progress: trackProgress,
+                isPlaying: music.isPlaying,
+                size: layout.previewSize,
+                skipIndicator: model.skipIndicator
+            )
+            .offset(y: 10)
+            .transition(.opacity.combined(with: .offset(y: 6)))
+        case .charging:
+            ChargingPopView(batteryLevel: battery.batteryLevel, symbolName: batterySymbol, size: layout.size)
+                .offset(y: 1)
+                .transition(.asymmetric(insertion: .scale(scale: 0.92).combined(with: .opacity), removal: .opacity))
+        case .hud(let kind):
+            hud(kind, size: layout.size)
+        case .networkClosed, .networkOpen:
+            NetworkStatusView(
+                event: network.currentEvent,
+                size: layout.size,
+                isExpanded: model.mode == .networkOpen
+            )
+            .offset(y: model.mode == .networkOpen ? 10 : 4)
+            .transition(.opacity.combined(with: .offset(y: 6)))
+        case .agent:
+            if model.showsAgentContent {
+                AgentActivityView(event: model.displayedAgentEvent, size: layout.previewSize)
+                    .offset(y: 10)
+                    .transition(.opacity.combined(with: .offset(y: -14)))
+            }
+        case .device(let device):
+            DeviceToastView(device: device, size: layout.previewSize)
+                .offset(y: 10)
+                .transition(.opacity.combined(with: .offset(y: 6)))
+        case .notification(let notification):
+            NotificationToastView(
+                notification: notification,
+                mirror: model.environment.notifications,
+                size: CGSize(width: layout.size.width, height: layout.size.height - model.closedHeight)
+            )
+            .offset(y: model.closedHeight)
+            .id(notification.id)
+            .transition(.opacity.combined(with: .offset(y: -8)))
+        case .clipboardNotSaved:
+            ClipboardWarningToastView(
+                size: CGSize(width: layout.size.width, height: layout.size.height - model.closedHeight)
+            )
+            .offset(y: model.closedHeight)
+            .transition(.opacity.combined(with: .offset(y: -8)))
+        case .timerDone:
+            TimerDoneToastView(name: timer.lastFinishedName, size: layout.previewSize)
+                .offset(y: 10)
+                .transition(.opacity.combined(with: .offset(y: 6)))
+        case .screenshot(let item):
+            ScreenshotToastView(
+                item: item,
+                manager: model.environment.screenshots,
+                size: layout.previewSize,
+                onOpen: { model.open(.screenshots) }
+            )
+            .offset(y: 10)
+            .transition(.opacity.combined(with: .offset(y: 6)))
+        }
+    }
+
+    @ViewBuilder
+    private func compact(_ layout: IslandLayout) -> some View {
+        let size = CGSize(width: layout.compactWidth, height: layout.closedHeight)
+        let hoverOffset: CGFloat = model.isHovered ? 3 : 0
+        let idle = layout.idle
+
+        // One view covers every combination, so when something starts or stops, whatever
+        // stays on the island is not drawn a second time on top of itself.
+        VStack(spacing: 0) {
+            Group {
+                if idle.hasItems || !idle.activities.isEmpty || idle.showsKeepAwake {
+                    IdleItemsView(model: model, arrangement: idle, size: size,
+                                  hoverOffsetY: hoverOffset, trackProgress: trackProgress)
+                }
+            }
+            .frame(height: layout.closedHeight)
+
+            if layout.hasLyricsStrip {
+                NotchLyricsLines(content: lyrics.content, music: music)
+                    .padding(.horizontal, 18)
+                    .frame(width: layout.compactWidth, height: IslandLayout.lyricsStripHeight, alignment: .top)
+                    .offset(y: hoverOffset)
+                    .transition(.opacity)
+            }
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+
+    @ViewBuilder
+    private func hud(_ kind: StatusHUDKind, size: CGSize) -> some View {
+        switch kind {
+        case .volume:
+            VolumeStatusView(
+                volume: music.outputVolume,
+                isMuted: music.isOutputMuted,
+                lineWidth: 36,
+                showsLine: !settings.showStatusPercent,
+                showsPercent: settings.showStatusPercent,
+                size: size
+            )
+            .transition(.identity)
+        case .brightness:
+            BrightnessStatusView(
+                brightness: brightness.brightnessLevel,
+                lineWidth: 36,
+                showsLine: !settings.showStatusPercent,
+                showsPercent: settings.showStatusPercent,
+                size: size
+            )
+            .transition(.identity)
+        case .focus(let isActive):
+            FocusStatusView(isActive: isActive, hidesLabel: false, size: size)
+                .transition(.opacity.animation(.easeInOut(duration: 0.18)))
+        }
+    }
+
+    private var trackProgress: CGFloat? {
+        guard music.durationMs > 0 else { return nil }
+        return CGFloat(min(max(music.playbackPosition / music.durationMs, 0), 1))
+    }
+
+    private var previewText: String {
+        let parts = [music.trackTitle, music.artistName].filter { !$0.isEmpty }
+        return parts.isEmpty ? "Now Playing" : parts.joined(separator: " — ")
+    }
+
+    private var batterySymbol: String {
+        BatterySymbol.name(for: battery.batteryLevel)
+    }
+}
+
+enum BatterySymbol {
+    static func name(for level: Int) -> String {
+        switch level {
+        case ..<10: return "battery.0"
+        case ..<40: return "battery.25"
+        case ..<70: return "battery.50"
+        case ..<90: return "battery.75"
+        default: return "battery.100"
+        }
+    }
+}

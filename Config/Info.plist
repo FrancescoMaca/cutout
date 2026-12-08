@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleDisplayName</key>
+	<string>Cutout</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Cutout lists your paired devices and shows when one connects.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Cutout looks for a meeting tab in your browser during calls, controls shuffle and goes back a song in Apple Music, and controls shuffle in Spotify if you turn that on.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Cutout watches for new screenshots saved to your Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Cutout watches for new screenshots if you save them in Documents.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Cutout watches for new screenshots if you save them in Downloads.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Cutout shows your next events on the Home page.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Cutout shows the photo of the person you're on a FaceTime call with.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Cutout shows a live camera preview when you open the mirror. Nothing is recorded.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Cutout listens to what is playing so the music bars move with it, and so it can play an app through the output and at the volume you choose. Nothing is recorded.</string>
+</dict>
+</plist>

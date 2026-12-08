@@ -1,0 +1,49 @@
+import AppKit
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let environment = AppEnvironment()
+    private lazy var model = IslandModel(environment: environment)
+    private lazy var windowController = NotchWindowController(environment: environment, model: model)
+    private lazy var menuBarController = MenuBarController(environment: environment, model: model)
+    private var startupTask: Task<Void, Never>?
+    private var performanceRun: Task<Void, Never>?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        // The model subscribes to events, so create it before anything starts publishing.
+        windowController.show()
+        menuBarController.install()
+
+        environment.agents.start()
+        environment.music.start()
+        environment.network.start()
+        environment.startFeatures()
+
+        // These two touch private system services, so give the window a moment first.
+        startupTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self else { return }
+            self.environment.focus.start()
+
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            self.environment.brightness.start()
+        }
+
+        performanceRun = PerformanceRun.startIfRequested(environment: environment, model: model)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        startupTask?.cancel()
+        performanceRun?.cancel()
+        environment.stopFeatures()
+        environment.appAudio.shutDown()
+        environment.music.stop()
+        environment.agents.stop()
+        environment.focus.stop()
+        environment.brightness.stop()
+        environment.network.stop()
+    }
+}
