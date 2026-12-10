@@ -8,8 +8,31 @@
 import SwiftUI
 import AppKit
 
+/// One scroll event, with what the model needs to follow a trackpad swipe from start to finish.
+struct ScrollSample {
+    var dx: CGFloat
+    var dy: CGFloat
+    /// True for a trackpad or Magic Mouse. A wheel sends whole steps and has no phases.
+    var isPrecise: Bool
+    var phase: NSEvent.Phase
+    var momentum: NSEvent.Phase
+    var isInverted: Bool
+
+    /// How far the fingers moved down, whatever the scroll direction setting is.
+    var fingersDown: CGFloat { isInverted ? dy : -dy }
+}
+
 struct ScrollSwipeCatcher: NSViewRepresentable {
-    var onScroll: (CGFloat, CGFloat) -> Void
+    var onScroll: (ScrollSample) -> Void
+
+    init(onScroll: @escaping (ScrollSample) -> Void) {
+        self.onScroll = onScroll
+    }
+
+    /// For places that only want the distances.
+    init(onScroll: @escaping (CGFloat, CGFloat) -> Void) {
+        self.onScroll = { onScroll($0.dx, $0.dy) }
+    }
 
     func makeNSView(context: Context) -> ScrollTrackingView {
         let view = ScrollTrackingView()
@@ -23,7 +46,7 @@ struct ScrollSwipeCatcher: NSViewRepresentable {
 }
 
 final class ScrollTrackingView: NSView {
-    var onScroll: ((CGFloat, CGFloat) -> Void)?
+    var onScroll: ((ScrollSample) -> Void)?
 
     private var scrollMonitor: Any?
 
@@ -56,7 +79,12 @@ final class ScrollTrackingView: NSView {
 
             guard self.bounds.contains(pointInView) else { return event }
 
-            self.onScroll?(event.scrollingDeltaX, event.scrollingDeltaY)
+            self.onScroll?(ScrollSample(
+                dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
+                isPrecise: event.hasPreciseScrollingDeltas,
+                phase: event.phase, momentum: event.momentumPhase,
+                isInverted: event.isDirectionInvertedFromDevice
+            ))
             return event
         }
     }

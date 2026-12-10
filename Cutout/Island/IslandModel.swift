@@ -33,7 +33,8 @@ final class IslandModel: ObservableObject {
         case test
     }
     /// How size changes are animated.
-    private(set) var resizeAnimation = IslandModel.spring
+    /// Nil while a drag is in progress, so the island follows the pointer exactly.
+    private(set) var resizeAnimation: Animation? = IslandModel.spring
 
     /// Set while a text field is in use, so the island does not close under the cursor.
     var holdOpen = false
@@ -50,6 +51,32 @@ final class IslandModel: ObservableObject {
     @Published private(set) var peekChoice: PeekContent?
     /// True while files are being dragged over the island.
     @Published private(set) var isDropTargeted = false
+
+    /// A drag that is opening or closing the island and hasn't been let go yet. `progress` is 0 where
+    /// it started and 1 where it would end up, a little past either end while it is pulled too far.
+    struct Drag: Equatable {
+        var opening: Bool
+        var progress: CGFloat
+    }
+    @Published private(set) var drag: Drag?
+    /// How far the open island is being pulled out of shape by a drag that doesn't close it.
+    @Published private(set) var stretch: CGSize = .zero
+    private var rawSideways: CGFloat = 0
+    private var rawDown: CGFloat = 0
+    private static let stretchLimit: CGFloat = 26
+    private static func band(_ distance: CGFloat) -> CGFloat {
+        stretchLimit * tanh(distance / 80)
+    }
+    private enum DragSource { case pointer, trackpad }
+    private var dragSource: DragSource?
+    /// How far the pointer or fingers travel for the island to go all the way.
+    private static let dragTravel: CGFloat = 120
+    private var dragPassedThreshold = false
+    private enum ScrollAxis { case horizontal, vertical, ignored }
+    private var scrollAxis: ScrollAxis?
+    private var scrollTotal = CGSize.zero
+    private var scrollSamples: [(time: Date, distance: CGFloat)] = []
+    private var scrollWatchdog: Task<Void, Never>?
 
     nonisolated static let spring = Animation.interactiveSpring(duration: 0.5, extraBounce: 0.01, blendDuration: 0.125)
     /// For shrinking. Fully damped, so it eases into the final size in one motion and never dips
@@ -228,6 +255,8 @@ final class IslandModel: ObservableObject {
             showsLyrics = false
             environment.camera.stop()
         }
+        // Anything that changes the island by itself ends a drag that was following the pointer.
+        if drag != nil { drag = nil; dragSource = nil }
         // The preview always opens with the soundboard put away.
         if next != .peek { environment.discord.setShowsSoundboard(false) }
         // While locked, macOS shows its own banners.
@@ -798,28 +827,196 @@ final class IslandModel: ObservableObject {
         close()
     }
 
-    /// Compact island gestures: swipe down opens, swipe sideways changes track.
-    func handleScroll(deltaX: CGFloat, deltaY: CGFloat) {
+    // MARK: - Dragging
+
+    /// A press that moves, on the closed island or the top of the open one.
+    func handleDrag(_ event: IslandDragEvent) {
+        switch event {
+        case .began: _ = beginDrag(.pointer)
+        case .sideways(let distance):
+            rawSideways = distance
+        case .changed(let distance):
+            updateDrag(down: distance)
+            updateStretch(down: distance)
+        case .ended(let velocity): endDrag(velocityDown: velocity)
+        }
+    }
+
+    private func beginDrag(_ source: DragSource) -> Bool {
+        guard !isTucked, drag == nil, !isOverSoundboard else { return false }
+        closeTask?.cancel()
+        hoverOpenTask?.cancel()
+        dragSource = source
+        dragPassedThreshold = false
+        resizeAnimation = nil
+        setDrag(Drag(opening: mode != .expanded, progress: 0))
+        return true
+    }
+
+    /// Pulling the open island down or sideways only stretches it, and it comes back when let go.
+    private func updateStretch(down distance: CGFloat) {
+        guard let current = drag, !current.opening else { return }
+        rawDown = max(distance, 0)
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            stretch = CGSize(width: Self.band(abs(rawSideways)) * (rawSideways < 0 ? -1 : 1),
+                             height: Self.band(rawDown))
+        }
+    }
+
+    private func updateDrag(down distance: CGFloat) {
+        guard let current = drag else { return }
+        var progress = (current.opening ? distance : -distance) / Self.dragTravel
+        // Pulled the wrong way, it doesn't move. Pulled past the end, it gives a little.
+        if progress < 0 { progress = 0 }
+        if progress > 1 { progress = 1 + min(0.08, (progress - 1) * 0.25) }
+        setDrag(Drag(opening: current.opening, progress: progress))
+
+        let passed = progress > 0.45
+        if passed != dragPassedThreshold {
+            dragPassedThreshold = passed
+            performHaptic()
+        }
+    }
+
+    /// Lets go: it goes all the way if it was pulled far enough or flicked, and otherwise springs back.
+    private func endDrag(velocityDown: CGFloat) {
+        guard let current = drag else { return }
+        let velocity = current.opening ? velocityDown : -velocityDown
+        let goes = velocity > -450 && (current.progress > 0.45 || (velocity > 450 && current.progress > 0.05))
+        dragSource = nil
+        rawSideways = 0
+        rawDown = 0
+
+        guard goes else {
+            resizeAnimation = Self.spring
+            withAnimation(Self.spring) { drag = nil; stretch = .zero }
+            if !isPointerInside {
+                if current.opening { if mode == .peek { schedulePeekEnd() } } else { scheduleClose(after: 1.2) }
+            }
+            return
+        }
+        if current.opening {
+            resizeAnimation = Self.spring
+            withAnimation(Self.spring) { drag = nil }
+            open()
+        } else {
+            withAnimation(Self.closingSpring) { drag = nil; stretch = .zero }
+            close()
+        }
+    }
+
+    private func setDrag(_ value: Drag) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { drag = value }
+    }
+
+    // MARK: Scrolling
+
+    /// Gestures on the island: two fingers down open it as far as they go, up close it, and
+    /// sideways changes track. A mouse wheel only takes steps, so it just opens.
+    func handleScroll(_ sample: ScrollSample) {
+        guard !isTucked else { return }
+        guard sample.isPrecise, !sample.phase.isEmpty || !sample.momentum.isEmpty else {
+            handleWheel(deltaX: sample.dx, deltaY: sample.dy)
+            return
+        }
+        // The slide that carries on after the fingers leave doesn't count.
+        guard sample.momentum.isEmpty else { return }
+        if sample.phase.contains(.mayBegin) { return }
+
+        if sample.phase.contains(.began) {
+            finishScroll()
+            scrollAxis = nil
+            scrollTotal = .zero
+            scrollSamples = []
+        }
+        if sample.phase.contains(.ended) || sample.phase.contains(.cancelled) {
+            finishScroll()
+            scrollAxis = nil
+            return
+        }
+
+        scrollTotal.width += sample.dx
+        scrollTotal.height += sample.fingersDown
+
+        if scrollAxis == nil {
+            let across = abs(scrollTotal.width), along = abs(scrollTotal.height)
+            guard max(across, along) > 5 else { return }
+            scrollAxis = across > along ? .horizontal : .vertical
+        }
+
+        switch scrollAxis {
+        case .horizontal?:
+            if swipeTrack(by: scrollTotal.width) { scrollAxis = .ignored }
+        case .vertical?:
+            // Opening is a click; only the open island is pulled on.
+            guard mode == .expanded else { scrollAxis = .ignored; return }
+            if drag == nil {
+                guard beginDrag(.trackpad) else { scrollAxis = .ignored; return }
+            }
+            guard dragSource == .trackpad else { return }
+            updateDrag(down: scrollTotal.height)
+            scrollSamples.append((Date(), scrollTotal.height))
+            if scrollSamples.count > 8 { scrollSamples.removeFirst() }
+            armScrollWatchdog()
+        default:
+            break
+        }
+    }
+
+    /// Lets go of a drag made with the fingers.
+    private func finishScroll() {
+        scrollWatchdog?.cancel()
+        guard dragSource == .trackpad else { return }
+        var velocity: CGFloat = 0
+        if let last = scrollSamples.last, Date().timeIntervalSince(last.time) < 0.15,
+           let first = scrollSamples.first(where: { last.time.timeIntervalSince($0.time) <= 0.1 }),
+           last.time > first.time {
+            velocity = (last.distance - first.distance) / CGFloat(last.time.timeIntervalSince(first.time))
+        }
+        endDrag(velocityDown: velocity)
+    }
+
+    /// If the end of the swipe never arrives, say because the pointer ended up outside as the island
+    /// shrank, the drag still ends.
+    private func armScrollWatchdog() {
+        scrollWatchdog?.cancel()
+        scrollWatchdog = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            self?.finishScroll()
+        }
+    }
+
+    /// Sideways swipes change track. True once one has been used.
+    private func swipeTrack(by deltaX: CGFloat) -> Bool {
+        guard abs(deltaX) > 14, mode == .closed || mode == .musicPreview || mode == .peek,
+              settings.showMusic, music.hasNowPlayingContent, music.isControllable,
+              Date().timeIntervalSince(lastTrackSwipe) >= 0.75 else { return false }
+        lastTrackSwipe = Date()
+        performHaptic()
+        if deltaX < 0 {
+            flashSkipIndicator("forward.fill")
+            music.nextTrack()
+        } else {
+            flashSkipIndicator("backward.fill")
+            music.previousTrack()
+        }
+        return true
+    }
+
+    private func handleWheel(deltaX: CGFloat, deltaY: CGFloat) {
         if abs(deltaX) <= 2 && abs(deltaY) <= 2 {
             scrollGestureLocked = false
             return
         }
-        guard !scrollGestureLocked, !isOverSoundboard else { return }
+        guard !scrollGestureLocked, !isOverSoundboard, mode != .expanded else { return }
 
         if abs(deltaX) > abs(deltaY) {
-            guard abs(deltaX) > 14, mode == .closed || mode == .musicPreview || mode == .peek,
-                  settings.showMusic, music.hasNowPlayingContent, music.isControllable,
-                  Date().timeIntervalSince(lastTrackSwipe) >= 0.75 else { return }
-            scrollGestureLocked = true
-            lastTrackSwipe = Date()
-            performHaptic()
-            if deltaX < 0 {
-                flashSkipIndicator("forward.fill")
-                music.nextTrack()
-            } else {
-                flashSkipIndicator("backward.fill")
-                music.previousTrack()
-            }
+            if swipeTrack(by: deltaX) { scrollGestureLocked = true }
         } else if deltaY > 8 && !isOverScrollingTimers {
             scrollGestureLocked = true
             open()

@@ -72,7 +72,7 @@ struct IslandLayout {
     /// Big enough for the largest page plus its shadow. Clicks pass through the empty parts.
     static let windowSize = CGSize(width: 760, height: 460)
 
-    let mode: IslandMode
+    var mode: IslandMode
     let closedHeight: CGFloat
     let configuredWidth: CGFloat
     let idleWidth: CGFloat
@@ -117,6 +117,13 @@ struct IslandLayout {
         let shown = CGFloat(min(rows, 3))
         let height = fixed + shown * (timerRowHeight + timerRowSpacing) - timerRowSpacing
         return rows > 3 ? height + timerRowHeight / 2 : height
+    }
+
+    /// The same island, as it would be in another mode.
+    func settled(as mode: IslandMode) -> IslandLayout {
+        var copy = self
+        copy.mode = mode
+        return copy
     }
 
     var baseWidth: CGFloat {

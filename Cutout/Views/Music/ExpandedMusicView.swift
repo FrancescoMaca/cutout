@@ -133,11 +133,7 @@ struct ExpandedMusicView: View {
         VStack(alignment: .leading, spacing: MusicPageMetrics.rowSpacing) {
             Button(action: onOpenSourceApp) {
                 HStack(alignment: .center, spacing: 10) {
-                    ArtworkRing(artwork: artwork, appIcon: appIcon, progress: isLivestream ? nil : progress,
-                                color: waveformColor, diameter: 48, lineWidth: 2.5)
-                        .id(artworkTransitionKey)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                        .animation(.easeInOut(duration: 0.28), value: artworkTransitionKey)
+                    ArtworkCard(artwork: artwork, appIcon: appIcon, trackKey: artworkTransitionKey, size: 48)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title.isEmpty ? "Now Playing" : title)

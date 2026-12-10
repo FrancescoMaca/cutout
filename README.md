@@ -173,7 +173,7 @@ Apple has no API for reading other apps' notifications. Cutout reads the banners
 
 The closed island also animates for volume, brightness, Focus, network changes, charging, track changes, a finished timer, and alerts from Claude Code, Codex and Cursor.
 
-Click the notch to open it, or swipe down on it. Swipe sideways on it to change tracks. Turn on Open on Hover to skip the preview. The full settings window is also in the menu bar icon.
+Click the notch to open it. The island grows out of the notch as a dark panel, its page coming into focus as it opens. To close it, pull it up from the strip along its top or the empty part of the menu row (past halfway, or with a flick), and it blurs back into the notch. Pull it down or sideways while open and it stretches a little before springing back. Swipe sideways on it to change tracks. Turn on Open on Hover to skip the preview. The full settings window is also in the menu bar icon.
 
 ## Fan control
 
