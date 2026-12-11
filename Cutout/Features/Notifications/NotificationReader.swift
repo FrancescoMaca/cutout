@@ -2,7 +2,20 @@ import AppKit
 import ApplicationServices
 
 /// A notification read from a banner on screen. It is only ever held in memory.
+nonisolated struct NotificationAction: Equatable, Sendable, Hashable {
+    /// What macOS calls it, which is what it is asked for by.
+    let name: String
+    /// What the button says.
+    let title: String
+
+    /// Dismissing is done by pulling the notification away, so it doesn't get a button.
+    var isDismissal: Bool {
+        ["close", "clear", "clear all", "dismiss"].contains(title.lowercased())
+    }
+}
+
 nonisolated struct IslandNotification: Identifiable, Equatable, Sendable {
+    var actions: [NotificationAction] = []
     let id: String
     let appName: String
     let title: String
@@ -103,6 +116,22 @@ nonisolated final class NotificationReader: @unchecked Sendable {
         }
     }
 
+    /// Does one of the notification's own buttons, such as "Later" on a software update.
+    func perform(_ action: NotificationAction, on id: String, completion: @escaping @Sendable (Bool) -> Void) {
+        queue.async { [self] in
+            let done = visible[id].map { AXUIElementPerformAction($0, action.name as CFString) == .success } ?? false
+            completion(done)
+        }
+    }
+
+    /// Hands a notification back to macOS, which shows its own banner for it again. Used for ones
+    /// that wait for an answer once the island has stopped showing them.
+    func release(_ id: String) {
+        queue.async { [self] in
+            delivered.remove(id)
+        }
+    }
+
     /// What one Notification Center window is showing.
     private struct WindowContents {
         var banners: [(IslandNotification, AXUIElement)] = []
@@ -187,7 +216,9 @@ nonisolated final class NotificationReader: @unchecked Sendable {
     private func place(_ window: AXUIElement, showing contents: WindowContents) {
         guard let position = position(of: window) else { return }
         let isAway = position.y > Self.hiddenOffset / 2
-        let mustShow = !isHiding || contents.hasAlert || contents.hasHistory
+        // An alert is hidden like a banner, as the island offers its buttons. If the island lets it go
+        // unanswered, it is released and comes back.
+        let mustShow = !isHiding || contents.hasHistory
 
         if !mustShow && !contents.banners.isEmpty {
             emptyScans.removeAll { CFEqual($0.window, window) }
@@ -323,6 +354,9 @@ nonisolated final class NotificationReader: @unchecked Sendable {
 
         let identifier = string(banner, kAXIdentifierAttribute) ?? ""
         return IslandNotification(
+            // Only an alert's buttons do their job on their own. A banner's, such as Reply, would
+            // only open something on the macOS banner, which is hidden.
+            actions: actions(of: banner).filter { (string(banner, kAXSubroleAttribute) ?? "").contains("Alert") || $0.isDismissal },
             id: [identifier, title, subtitle, body].joined(separator: "|"),
             appName: appName,
             title: title,
@@ -332,6 +366,21 @@ nonisolated final class NotificationReader: @unchecked Sendable {
                 labels: labels(in: banner), messageTexts: [title, subtitle, body]
             )
         )
+    }
+
+    /// The buttons a notification has. macOS lists them as actions named like "Name:Later" followed
+    /// by a target and a selector, apart from its own such as AXPress.
+    private func actions(of element: AXUIElement) -> [NotificationAction] {
+        var names: CFArray?
+        guard AXUIElementCopyActionNames(element, &names) == .success, let names = names as? [String] else { return [] }
+        var found: [NotificationAction] = []
+        for name in names where name.hasPrefix("Name:") {
+            let first = name.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? name
+            let title = String(first.dropFirst("Name:".count)).trimmingCharacters(in: .whitespaces)
+            let action = NotificationAction(name: name, title: title)
+            if !title.isEmpty, !found.contains(action) { found.append(action) }
+        }
+        return found
     }
 
     private static let labelAttributes = [
@@ -389,6 +438,10 @@ nonisolated final class NotificationReader: @unchecked Sendable {
             children(of: element, attribute: kAXChildrenAttribute).forEach { describe($0, depth: depth + 1) }
         }
         describe(banner, depth: 0)
+        var names: CFArray?
+        if AXUIElementCopyActionNames(banner, &names) == .success, let names = names as? [String] {
+            lines.append("actions: " + names.map { $0.replacingOccurrences(of: "\n", with: " | ") }.joined(separator: "; "))
+        }
 
         let folder = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Logs/Cutout")
         let file = folder.appendingPathComponent("banners.txt")

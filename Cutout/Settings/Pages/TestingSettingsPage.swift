@@ -56,6 +56,8 @@ struct TestingSettingsPage: View {
                     Button("Very Long Text") { testing.showNotification(.long) }
                     Button("From iPhone") { testing.showNotification(.phone) }
                     Button("Three in a Row") { testing.showNotification(.burst) }
+                    Button("Alert With a Button") { testing.showNotification(.update) }
+                    Button("Alert With Three Buttons") { testing.showNotification(.choices) }
                 }
                 .fixedSize()
             }

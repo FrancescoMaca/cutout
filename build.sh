@@ -63,6 +63,9 @@ find_identity() {
         awk -v name="\"$1" 'index($0, name) { print $2; exit }'
 }
 IDENTITY=$(find_identity "Cutout Dev")
+# The Developer ID one, if it's here, makes a local build count as the same app as the released
+# one, so that a permission given to either carries over to the other.
+[ -n "$IDENTITY" ] || IDENTITY=$(find_identity "Developer ID Application" -v)
 [ -n "$IDENTITY" ] || IDENTITY=$(find_identity "Apple Development" -v)
 
 # Adding the helper means signing again, even without a certificate ("-" is the local signature).

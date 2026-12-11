@@ -116,6 +116,10 @@ struct IslandView: View {
                 material: surfaceTheme(layout).material,
                 isShowing: showsGlass
             )
+            // The frost fades out early on the way closed, as the dark core takes over. It is placed by
+            // hand each frame and trails the island a little, which would show as a pale edge.
+            .opacity(glassFade(openness))
+            .animation(model.resizeAnimation, value: glassFade(openness))
             // Timed exactly like the island, which it has to stay under.
             .animation(model.resizeAnimation, value: size.width)
             .animation(model.resizeAnimation, value: size.height)
@@ -140,6 +144,8 @@ struct IslandView: View {
                 }
             }
             .frame(width: size.width + radius * 2, height: size.height, alignment: .top)
+            // Between closed and open, a soft dark core grows out from the middle, as on iOS.
+            .modifier(OpenMorph(kind: .dark, openness: openness))
             .clipShape(IslandShape(cornerRadius: radius))
             .overlay(alignment: .top) {
                 // The faint rim that brightens on hover over the empty notch.
@@ -158,7 +164,7 @@ struct IslandView: View {
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: radius))
-            .overlay { gestureLayer }
+            .overlay { gestureLayer(size: size) }
             .shadow(color: .black.opacity(model.isTucked ? 0 : 0.12), radius: 12)
             .scaleEffect(layout.hoverScale, anchor: .top)
             .onHover { model.handleHover($0) }
@@ -247,7 +253,7 @@ struct IslandView: View {
     /// Click and swipe handling for the compact states. The expanded panel handles its own input,
     /// apart from the strip along the top, which is the island's own to pull up.
     @ViewBuilder
-    private var gestureLayer: some View {
+    private func gestureLayer(size: CGSize) -> some View {
         if model.mode != .expanded {
             ZStack {
                 // The hover preview has its own buttons, and screenshot toasts their own drag gesture.
@@ -255,6 +261,17 @@ struct IslandView: View {
                     EmptyView()
                 } else if case .screenshot = model.mode {
                     EmptyView()
+                } else if case .notification(let notification) = model.mode {
+                    // Press to open it, pull it up to dismiss it, and the buttons it has sit on top.
+                    IslandClickCatcher(onClick: { model.handleClick() }, onDrag: { model.handleDrag($0) })
+                    if notification.actions.contains(where: { !$0.isDismissal }) {
+                        VStack {
+                            Spacer()
+                            NotificationActionRow(notification: notification) { model.performNotificationAction($0, on: notification) }
+                        }
+                        // The overlay is wider than the island, because of the edge glow inside it.
+                        .frame(width: size.width, height: size.height)
+                    }
                 } else {
                     IslandClickCatcher(onClick: { model.handleClick() })
                 }
@@ -262,11 +279,8 @@ struct IslandView: View {
                 ScrollSwipeCatcher { model.handleScroll($0) }
             }
         } else if !model.isTucked {
-            ZStack {
-                IslandClickCatcher(onClick: {}, onDrag: { model.handleDrag($0) })
-                ScrollSwipeCatcher { model.handleScroll($0) }
-            }
-            .frame(height: model.closedHeight)
+            ScrollSwipeCatcher { model.handleScroll($0) }
+                .frame(height: model.closedHeight)
             .frame(maxHeight: .infinity, alignment: .top)
         }
     }
@@ -276,19 +290,34 @@ struct IslandView: View {
     /// How big the island is and how round, which follows the pointer while it is being dragged.
     private func displayedShape(_ layout: IslandLayout, rest: IslandLayout, open: IslandLayout,
                                 drag: IslandModel.Drag?) -> (CGSize, CGFloat) {
-        guard let drag else { return (layout.size, layout.cornerRadius) }
-        if !drag.opening, drag.progress <= 0 {
-            // Pulled down or sideways while open, the island stretches a little.
-            let s = model.stretch
-            return (CGSize(width: open.size.width + abs(s.width) * 1.6, height: open.size.height + s.height),
-                    open.cornerRadius)
+        var (size, radius) = (layout.size, layout.cornerRadius)
+        if let drag {
+            let from = drag.opening ? layout : open
+            let to = drag.opening ? open : rest
+            // Closing stops at the closed island's size however far it is pulled.
+            let t = drag.opening ? max(drag.progress, 0) : min(max(drag.progress, 0), 1)
+            func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }
+            size = CGSize(width: mix(from.size.width, to.size.width), height: mix(from.size.height, to.size.height))
+            radius = mix(from.cornerRadius, to.cornerRadius)
         }
-        let from = drag.opening ? layout : open
-        let to = drag.opening ? open : rest
-        let t = max(drag.progress, 0)
-        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }
-        return (CGSize(width: mix(from.size.width, to.size.width), height: mix(from.size.height, to.size.height)),
-                mix(from.cornerRadius, to.cornerRadius))
+        // Pulled down or sideways while open, the island stretches a little.
+        let stretch = model.stretch
+        size.width += abs(stretch.width) * 1.6
+        size.height += stretch.height
+        return (size, radius)
+    }
+
+    /// How much the open island's content is stretched along with it.
+    private func stretchScale(open: IslandLayout) -> CGSize {
+        let stretch = model.stretch
+        guard model.mode == .expanded, open.size.width > 0, open.size.height > 0 else { return CGSize(width: 1, height: 1) }
+        return CGSize(width: 1 + abs(stretch.width) * 1.6 / open.size.width,
+                      height: 1 + stretch.height / open.size.height)
+    }
+
+    private func glassFade(_ openness: CGFloat) -> Double {
+        let t = min(max((openness - 0.3) / 0.5, 0), 1)
+        return Double(t * t * (3 - 2 * t))
     }
 
     private func showsExpandedLayer(_ drag: IslandModel.Drag?) -> Bool {
@@ -315,7 +344,9 @@ struct IslandView: View {
                 compact(rest)
                     .frame(width: rest.size.width, height: rest.size.height, alignment: .top)
                     .modifier(OpenMorph(kind: .compact, openness: openness))
-                    .transition(.opacity)
+                    // Handed over at once to the same content once the island has closed, so that
+                    // no second copy is left fading out beside it.
+                    .transition(.identity)
             }
             if model.mode != .expanded {
                 content(layout)
@@ -324,6 +355,8 @@ struct IslandView: View {
                     .modifier(OpenMorph(kind: .compact, openness: openness))
             }
         }
+        // Everything on the island is stretched with it, not just the shape around it.
+        .scaleEffect(stretchScale(open: open), anchor: .top)
     }
 
     @ViewBuilder
@@ -492,10 +525,10 @@ enum BatterySymbol {
 }
 
 
-/// The soft, dark look the island has between closed and open. The page comes into focus late,
-/// as the panel nears its size, and goes out of focus first on the way back.
+/// The look the island has between closed and open: the page goes soft and a dark core grows out
+/// of its middle, so that halfway the island is heavily blurred and very dark, as on iOS.
 private struct OpenMorph: ViewModifier, Animatable {
-    enum Kind { case expanded, compact, surface }
+    enum Kind { case expanded, compact, dark }
 
     let kind: Kind
     var openness: CGFloat
@@ -509,13 +542,35 @@ private struct OpenMorph: ViewModifier, Animatable {
         let m = min(max(openness, 0), 1)
         switch kind {
         case .expanded:
-            let shown = Self.ease((m - 0.4) / 0.55)
-            content.blur(radius: (1 - shown) * 34).opacity(Double(0.35 + 0.65 * shown))
+            // Soft from early on, and still there while it is dark. It only goes at the very end.
+            let sharp = Self.ease((m - 0.2) / 0.8)
+            content.blur(radius: (1 - sharp) * 30).opacity(Double(Self.ease(m / 0.3)))
         case .compact:
-            let shown = Self.ease(1 - m / 0.3)
-            content.blur(radius: (1 - shown) * 18).opacity(Double(0.2 + 0.8 * shown))
-        case .surface:
-            content.blur(radius: 4 * sin(.pi * m))
+            let shown = Self.ease(1 - m / 0.35)
+            content.blur(radius: (1 - shown) * 16).opacity(Double(shown))
+        case .dark:
+            let d = sin(.pi * m)
+            content.overlay {
+                if d > 0.001 {
+                    GeometryReader { proxy in
+                        let w = max(proxy.size.width, 1), h = max(proxy.size.height, 1)
+                        Rectangle()
+                            .fill(RadialGradient(
+                                stops: [
+                                    .init(color: .black.opacity(min(1, d * 1.6)), location: 0),
+                                    .init(color: .black.opacity(min(1, d * 1.25)), location: 0.4),
+                                    .init(color: .black.opacity(pow(d, 1.3) * 0.95), location: 1)
+                                ],
+                                center: .center, startRadius: 0, endRadius: w / 2
+                            ))
+                            .frame(width: w, height: w)
+                            // Stretched to the island's shape, so the core is an oval.
+                            .scaleEffect(x: 1, y: h / w)
+                            .frame(width: w, height: h)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
         }
     }
 

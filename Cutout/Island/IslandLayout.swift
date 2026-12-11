@@ -260,8 +260,10 @@ struct IslandLayout {
             )
         case .peek:
             return peekSize
-        case .notification:
-            return CGSize(width: 400, height: closedHeight + 70)
+        case .notification(let notification):
+            // Room for a row of buttons when it has any.
+            let hasButtons = notification.actions.contains { !$0.isDismissal }
+            return CGSize(width: 400, height: closedHeight + 70 + (hasButtons ? 38 : 0))
         case .clipboardNotSaved:
             return CGSize(width: 420, height: closedHeight + 82)
         case .charging:

@@ -36,10 +36,7 @@ struct ExpandedIslandView: View {
                 .frame(width: IslandLayout.headerWidth, height: IslandLayout.tabBarHeight)
                 // Where the header is empty, it can be pulled up to close the island.
                 .background {
-                    ZStack {
-                        IslandClickCatcher(onClick: {}, onDrag: { model.handleDrag($0) })
-                        ScrollSwipeCatcher { model.handleScroll($0) }
-                    }
+                    ScrollSwipeCatcher { model.handleScroll($0) }
                 }
 
             tabContent

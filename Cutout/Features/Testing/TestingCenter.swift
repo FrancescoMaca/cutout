@@ -22,7 +22,7 @@ final class TestingCenter: ObservableObject {
     }
 
     enum NotificationSample {
-        case short, long, phone, burst
+        case short, long, phone, burst, update, choices
     }
 
     enum SongSample {
@@ -158,6 +158,19 @@ final class TestingCenter: ObservableObject {
             notification = IslandNotification(
                 id: id, appName: "WhatsApp", title: "Sam", subtitle: "",
                 body: "Are you still coming tonight?", isFromPhone: true)
+        case .update:
+            // Looks like the macOS alert, but nothing is behind it: the button just closes the popup.
+            notification = IslandNotification(
+                actions: [NotificationAction(name: "AXShowMenu", title: "Show Details")],
+                id: id, appName: "Software Update", title: "Software Update Available", subtitle: "",
+                body: "To install this update, you'll need to free up more storage space.", isFromPhone: false)
+        case .choices:
+            notification = IslandNotification(
+                actions: [NotificationAction(name: "later", title: "Later"),
+                          NotificationAction(name: "tonight", title: "Restart Tonight"),
+                          NotificationAction(name: "now", title: "Install Now")],
+                id: id, appName: "Software Update", title: "Update ready to install", subtitle: "",
+                body: "macOS needs to restart to finish installing.", isFromPhone: false)
         case .short, .burst:
             notification = IslandNotification(
                 id: id, appName: "Messages", title: "Test notification", subtitle: "",

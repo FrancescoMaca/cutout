@@ -161,6 +161,24 @@ final class NotificationMirror: ObservableObject {
         }
     }
 
+    /// Presses one of the notification's own buttons while its banner is still there.
+    func perform(_ action: NotificationAction, on notification: IslandNotification) {
+        reader?.perform(action, on: notification.id) { _ in }
+    }
+
+    /// Pulling the popup away: the notification is dismissed too, if it has a way to.
+    func dismiss(_ notification: IslandNotification) {
+        if let close = notification.actions.first(where: \.isDismissal) {
+            reader?.perform(close, on: notification.id) { _ in }
+        }
+    }
+
+    /// The island is done with it. If it still waits for an answer, macOS shows it again.
+    func release(_ notification: IslandNotification) {
+        guard notification.actions.contains(where: { !$0.isDismissal }) else { return }
+        reader?.release(notification.id)
+    }
+
     private static func openPhoneMirroring() {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ScreenContinuity")
         else { return }

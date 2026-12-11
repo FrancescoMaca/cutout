@@ -62,6 +62,13 @@ final class IslandModel: ObservableObject {
     /// How far the open island is being pulled out of shape by a drag that doesn't close it.
     @Published private(set) var stretch: CGSize = .zero
     private var rawSideways: CGFloat = 0
+    /// Which way a sideways pull first went, so that going back the other way doesn't stretch the far side.
+    private var sidewaysSign: CGFloat = 0
+    private var mouseMonitor: Any?
+    private var pressStart: CGPoint?
+    private var closeAfterDrag: Task<Void, Never>?
+    private var pressMoved = false
+    private var pressSamples: [(time: TimeInterval, distance: CGFloat)] = []
     private var rawDown: CGFloat = 0
     private static let stretchLimit: CGFloat = 26
     private static func band(_ distance: CGFloat) -> CGFloat {
@@ -107,6 +114,7 @@ final class IslandModel: ObservableObject {
     init(environment: AppEnvironment) {
         self.environment = environment
         bind()
+        watchMouseDrags()
     }
 
     // MARK: - Event wiring
@@ -419,10 +427,14 @@ final class IslandModel: ObservableObject {
 
         run { [weak self] in
             guard let self else { return }
+            // If nobody answered, macOS shows it again.
+            defer { if case .notification(let notification) = toast { self.environment.notifications.release(notification) } }
             self.transition(to: toast)
             switch toast {
             case .screenshot: try await self.pause(4)
-            case .notification: try await self.pause(5)
+            case .notification(let notification):
+                // One that waits for an answer stays up longer.
+                try await self.pause(notification.actions.contains { !$0.isDismissal } ? 12 : 5)
             case .clipboardNotSaved: try await self.pause(6)
             default: try await self.pause(2.8)
             }
@@ -831,15 +843,87 @@ final class IslandModel: ObservableObject {
 
     /// A press that moves, on the closed island or the top of the open one.
     func handleDrag(_ event: IslandDragEvent) {
+        // A notification popup is dismissed by pulling it up.
+        if case .notification(let notification) = mode {
+            switch event {
+            case .began, .sideways: break
+            case .changed(let distance): if distance < -24 { dismissNotification(notification) }
+            case .ended(let velocity): if velocity < -300 { dismissNotification(notification) }
+            }
+            return
+        }
         switch event {
         case .began: _ = beginDrag(.pointer)
         case .sideways(let distance):
-            rawSideways = distance
+            if sidewaysSign == 0, abs(distance) > 2 { sidewaysSign = distance < 0 ? -1 : 1 }
+            // Only the way it first went counts: back past where it started is no stretch.
+            rawSideways = sidewaysSign == 0 ? 0 : max(distance * sidewaysSign, 0) * sidewaysSign
         case .changed(let distance):
             updateDrag(down: distance)
             updateStretch(down: distance)
         case .ended(let velocity): endDrag(velocityDown: velocity)
         }
+    }
+
+    /// A press that moves anywhere on the open island, buttons included, pulls on it. If it moved, the
+    /// button under it isn't pressed when it ends.
+    private func watchMouseDrags() {
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleMouse(event) ?? event }
+        }
+    }
+
+    private func handleMouse(_ event: NSEvent) -> NSEvent? {
+        switch event.type {
+        case .leftMouseDown:
+            pressStart = nil
+            pressMoved = false
+            pressSamples = []
+            if event.window is NotchPanel, mode == .expanded, !isTucked, drag == nil {
+                pressStart = NSEvent.mouseLocation
+            }
+        case .leftMouseDragged:
+            guard let start = pressStart else { break }
+            let here = NSEvent.mouseLocation
+            // Screen coordinates point up, so moving down makes this larger.
+            let down = start.y - here.y
+            let across = here.x - start.x
+            if !pressMoved {
+                guard hypot(across, down) > 4 else { break }
+                pressMoved = true
+                handleDrag(.began)
+                guard drag != nil else { pressStart = nil; pressMoved = false; break }
+            }
+            pressSamples.append((event.timestamp, down))
+            if pressSamples.count > 8 { pressSamples.removeFirst() }
+            handleDrag(.sideways(across))
+            handleDrag(.changed(down))
+        case .leftMouseUp:
+            defer { pressStart = nil; pressMoved = false; pressSamples = [] }
+            guard pressStart != nil, pressMoved else { break }
+            var velocity: CGFloat = 0
+            if let last = pressSamples.last, event.timestamp - last.time < 0.15,
+               let first = pressSamples.first(where: { last.time - $0.time <= 0.1 }), last.time > first.time {
+                velocity = (last.distance - first.distance) / CGFloat(last.time - first.time)
+            }
+            handleDrag(.ended(velocity: velocity))
+            return nil
+        default:
+            break
+        }
+        return event
+    }
+
+    private func dismissNotification(_ notification: IslandNotification) {
+        environment.notifications.dismiss(notification)
+        performHaptic()
+        close()
+    }
+
+    func performNotificationAction(_ action: NotificationAction, on notification: IslandNotification) {
+        environment.notifications.perform(action, on: notification)
+        performHaptic()
+        close()
     }
 
     private func beginDrag(_ source: DragSource) -> Bool {
@@ -848,7 +932,7 @@ final class IslandModel: ObservableObject {
         hoverOpenTask?.cancel()
         dragSource = source
         dragPassedThreshold = false
-        resizeAnimation = nil
+        resizeAnimation = Self.dragEase
         setDrag(Drag(opening: mode != .expanded, progress: 0))
         return true
     }
@@ -888,6 +972,7 @@ final class IslandModel: ObservableObject {
         dragSource = nil
         rawSideways = 0
         rawDown = 0
+        sidewaysSign = 0
 
         guard goes else {
             resizeAnimation = Self.spring
@@ -902,15 +987,24 @@ final class IslandModel: ObservableObject {
             withAnimation(Self.spring) { drag = nil }
             open()
         } else {
-            withAnimation(Self.closingSpring) { drag = nil; stretch = .zero }
-            close()
+            // It carries on from where the pointer left it. The drag is finished by animating it to
+            // the closed end, and the island only changes mode once it has got there, so there is
+            // no frame in between where it is drawn at its open size.
+            resizeAnimation = Self.closingSpring
+            withAnimation(Self.closingSpring) { drag = Drag(opening: false, progress: 1); stretch = .zero }
+            closeAfterDrag = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(420))
+                guard !Task.isCancelled, let self, self.drag != nil else { return }
+                self.close()
+            }
         }
     }
 
+    /// The island follows the pointer a little behind it, so a fast drag glides instead of jumping.
+    private static let dragEase = Animation.easeInOut(duration: 0.2)
+
     private func setDrag(_ value: Drag) {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { drag = value }
+        withTransaction(Transaction(animation: Self.dragEase)) { drag = value }
     }
 
     // MARK: Scrolling

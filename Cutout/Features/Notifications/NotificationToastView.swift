@@ -60,7 +60,8 @@ struct NotificationToastView: View {
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 8)
-        .frame(width: size.width, height: max(0, size.height))
+        .frame(width: size.width, height: max(0, size.height - (notification.actions.contains { !$0.isDismissal } ? 38 : 0)))
+        .frame(width: size.width, height: max(0, size.height), alignment: .top)
         .foregroundStyle(.white)
         .allowsHitTesting(false)
     }
@@ -103,5 +104,30 @@ struct NotificationToastView: View {
                     .offset(x: 4, y: 3)
             }
         }
+    }
+}
+
+/// The notification's own buttons, such as "Later" and "Restart Tonight" on a software update.
+struct NotificationActionRow: View {
+    let notification: IslandNotification
+    let perform: (NotificationAction) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(notification.actions.filter { !$0.isDismissal }.prefix(3)), id: \.self) { action in
+                Button { perform(action) } label: {
+                    Text(action.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                        .background(.white.opacity(0.16), in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 10)
     }
 }
