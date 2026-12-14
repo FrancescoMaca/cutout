@@ -158,6 +158,42 @@ final class ProjectBrowserModel: ObservableObject {
         projects.track(projects.suggestions.filter { $0.groupPath == path })
     }
 
+    func addAsGroup(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        Task {
+            let found = await Task.detached { ProjectScanner.group(at: url) }.value
+            projects.track(found)
+        }
+    }
+
+    /// Asks first, and then moves it to the Trash, so that it can still be put back.
+    func requestDelete(_ row: Row) {
+        let inside = projects.tracked.filter { $0.path.hasPrefix(row.path + "/") }.count
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Move “\(row.name)” to the Trash?"
+        alert.informativeText = row.isGroup && inside > 0
+            ? "The folder and its \(inside) projects, with everything in them, go to the Trash. You can put them back from there."
+            : "The folder and everything in it goes to the Trash. You can put it back from there."
+        let trash = alert.addButton(withTitle: "Move to Trash")
+        trash.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        Task {
+            if let problem = await projects.moveToTrash(row.path) {
+                let failure = NSAlert()
+                failure.alertStyle = .warning
+                failure.messageText = "“\(row.name)” wasn't moved"
+                failure.informativeText = problem
+                failure.runModal()
+                return
+            }
+            expanded = expanded.filter { $0 != row.path && !$0.hasPrefix(row.path + "/") }
+            reload()
+        }
+    }
+
     func addAsProject(_ path: String) {
         let url = URL(fileURLWithPath: path)
         Task {
@@ -326,7 +362,9 @@ struct ProjectBrowserView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
         }
-        .frame(minWidth: 560, minHeight: 400)
+        .frame(minWidth: 680, minHeight: 400)
+        // The header row is the title bar.
+        .ignoresSafeArea(.container, edges: .top)
         .onAppear { model.start() }
     }
 
@@ -353,7 +391,11 @@ struct ProjectBrowserView: View {
             Button { model.reload() } label: { Image(systemName: "arrow.clockwise") }
                 .help("Look again")
         }
-        .padding(12)
+        // Starts after the window buttons, which are centred in this row.
+        .padding(.leading, WindowButtons.trailingEdge)
+        .padding(.trailing, 16)
+        .frame(height: WindowButtons.barHeight)
+        .background(WindowDragArea())
     }
 
     private func legend(_ text: String, _ color: Color) -> some View {
@@ -420,8 +462,40 @@ private struct ProjectBrowserRow: View, Equatable {
         .onTapGesture {
             if row.canOpen { model.toggle(row.path) } else { model.select(row.path) }
         }
-        .contextMenu {
-            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.path)]) }
+        .contextMenu { menu }
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        switch row.mark {
+        case .plain:
+            if row.canAdd {
+                Button("Add as Project") { model.addAsProject(row.path) }
+                Button("Add as Group") { model.addAsGroup(row.path) }
+            }
+        case .suggested:
+            Button("Add as Project") { model.add(row.path) }
+            Button("Not a Project") { model.notAProject(row.path) }
+        case .tracked(_, let state):
+            switch state {
+            case .idle: Button("Free Space") { model.offload(row.path) }
+            case .offloaded: Button("Restore") { model.restore(row.path) }
+            case .busy: EmptyView()
+            }
+            Button("Stop Tracking") { model.stopTracking(row.path) }
+        case .dismissed:
+            Button("Add as Project") { model.addAsProject(row.path) }
+            Button("Undo “Not a Project”") { model.undo(row.path) }
+        case .group(let missing):
+            if missing > 0 { Button("Add Group") { model.addGroup(row.path) } }
+        case .ghost:
+            EmptyView()
+        }
+        Divider()
+        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.path)]) }
+        if row.mark != .plain && row.mark != .ghost {
+            Divider()
+            Button("Move to Trash…", role: .destructive) { model.requestDelete(row) }
         }
     }
 
@@ -453,10 +527,8 @@ private struct ProjectBrowserRow: View, Equatable {
     @ViewBuilder
     private var controls: some View {
         switch row.mark {
-        case .ghost, .plain where !row.canAdd || !row.isSelected:
+        case .ghost, .plain:
             EmptyView()
-        case .plain:
-            Button("Add as Project") { model.addAsProject(row.path) }.controlSize(.small)
         case .tracked(_, let state):
             switch state {
             case .busy(let text):

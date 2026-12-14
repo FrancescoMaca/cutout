@@ -434,7 +434,7 @@ final class IslandModel: ObservableObject {
             case .screenshot: try await self.pause(4)
             case .notification(let notification):
                 // One that waits for an answer stays up longer.
-                try await self.pause(notification.actions.contains { !$0.isDismissal } ? 12 : 5)
+                try await self.pause(notification.needsAnswer ? 12 : 5)
             case .clipboardNotSaved: try await self.pause(6)
             default: try await self.pause(2.8)
             }

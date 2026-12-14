@@ -35,6 +35,21 @@ nonisolated enum ProjectScanner {
         return [Project(path: url.path, role: "Project", groupPath: nil)]
     }
 
+    /// A folder the user says is a group: whatever is inside it is a part of it. A part with no
+    /// manifest of its own is still taken, as a plain project.
+    static func group(at url: URL) -> [Project] {
+        var parts: [Project] = []
+        for child in subfolders(of: url) {
+            let found = examine(child, depth: 1).projects
+            parts += found.isEmpty ? [Project(path: child.path, role: "Project", groupPath: nil)] : found
+        }
+        return parts.map {
+            var part = $0
+            if part.groupPath == nil { part.groupPath = url.path }
+            return part
+        }
+    }
+
     private struct Node {
         var projects: [Project] = []
     }

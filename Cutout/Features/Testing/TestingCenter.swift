@@ -179,15 +179,33 @@ final class TestingCenter: ObservableObject {
         environment.notifications.received.send(notification)
     }
 
-    func showDevice(hasLongName: Bool) {
+    enum DeviceSample { case earbuds, longName, lowBattery, headphones, noBattery }
+
+    func showDevice(_ sample: DeviceSample) {
         perform { [weak self] in
-            let levels = [BluetoothDeviceInfo.Level(label: "L", percent: 82),
-                          BluetoothDeviceInfo.Level(label: "R", percent: 78),
-                          BluetoothDeviceInfo.Level(label: "Case", percent: 9)]
-            let name = hasLongName ? "Francesco's Extraordinarily Long Named AirPods Pro" : "AirPods Pro"
+            typealias Level = BluetoothDeviceInfo.Level
+            let name: String
+            let symbol: String
+            var levels: [Level]
+            switch sample {
+            case .earbuds:
+                (name, symbol) = ("AirPods Pro", "airpodspro")
+                levels = [Level(label: "L", percent: 82), Level(label: "R", percent: 78), Level(label: "Case", percent: 64)]
+            case .longName:
+                (name, symbol) = ("Francesco's Extraordinarily Long Named AirPods Pro", "airpodspro")
+                levels = [Level(label: "L", percent: 82), Level(label: "R", percent: 78), Level(label: "Case", percent: 9)]
+            case .lowBattery:
+                (name, symbol) = ("AirPods Pro", "airpodspro")
+                levels = [Level(label: "L", percent: 12), Level(label: "R", percent: 7), Level(label: "Case", percent: 100)]
+            case .headphones:
+                (name, symbol) = ("AirPods Max", "airpodsmax")
+                levels = [Level(label: "", percent: 56)]
+            case .noBattery:
+                (name, symbol) = ("Magic Keyboard", "keyboard")
+                levels = []
+            }
             self?.environment.bluetooth.connected.send(BluetoothDeviceInfo(
-                id: "cutout-test-device", name: name, isConnected: true,
-                symbolName: "airpodspro", levels: levels))
+                id: "cutout-test-device", name: name, isConnected: true, symbolName: symbol, levels: levels))
         }
     }
 

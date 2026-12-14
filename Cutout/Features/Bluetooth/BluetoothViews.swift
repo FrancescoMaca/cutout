@@ -57,31 +57,102 @@ struct DevicesTabView: View {
     }
 }
 
+/// A device that has just connected, drawn below the notch like a notification. Earbuds get a
+/// tile each for the left, the right and the case, so nothing has to be squeezed into one line.
 struct DeviceToastView: View {
     let device: BluetoothDeviceInfo
     let size: CGSize
 
+    private static let blue = Color(red: 0.42, green: 0.83, blue: 1.0)
+
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: device.symbolName)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.42, green: 0.83, blue: 1.0))
-                    .frame(width: 22, height: 22)
-                Spacer()
-                Text(device.batteryText.isEmpty ? "Connected" : device.batteryText)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Self.blue)
+                    .frame(width: 38, height: 38)
+                    .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(device.name)
+                        .font(.system(size: 13, weight: .bold))
+                        .lineLimit(1)
+                    Text("Connected")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.green)
+                }
+                Spacer(minLength: 8)
+
+                // One battery, such as headphones have, sits on the right of the name.
+                if device.levels.count == 1, let level = device.levels.first {
+                    Text("\(level.percent)%")
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                }
+            }
+
+            if device.levels.count > 1 {
+                HStack(spacing: 8) {
+                    ForEach(Array(device.levels.enumerated()), id: \.offset) { _, level in
+                        LevelTile(level: level)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 12)
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .foregroundStyle(.white)
+        .allowsHitTesting(false)
+    }
+}
+
+private struct LevelTile: View {
+    let level: BluetoothDeviceInfo.Level
+
+    private var name: String {
+        switch level.label {
+        case "L": return "Left"
+        case "R": return "Right"
+        case "": return "Battery"
+        default: return level.label
+        }
+    }
+
+    private var color: Color {
+        switch level.percent {
+        case ..<11: return .red
+        case 11..<21: return .orange
+        default: return .green
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(name)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                Text("\(level.percent)%")
                     .font(.system(size: 12, weight: .semibold))
                     .monospacedDigit()
             }
-
-            Text("\(device.name) connected")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.5))
-                .lineLimit(1)
+            Capsule()
+                .fill(.white.opacity(0.15))
+                .frame(height: 4)
+                .overlay(alignment: .leading) {
+                    GeometryReader { proxy in
+                        Capsule().fill(color)
+                            .frame(width: proxy.size.width * CGFloat(min(max(level.percent, 0), 100)) / 100)
+                    }
+                }
         }
-        .padding(.horizontal, 12)
-        .frame(width: size.width, height: size.height - 10, alignment: .top)
-        .foregroundStyle(.white)
-        .allowsHitTesting(false)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

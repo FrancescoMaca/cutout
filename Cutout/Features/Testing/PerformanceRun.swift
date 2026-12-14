@@ -111,7 +111,7 @@ final class PerformanceRun {
             guard second % 4 == 0 else { return }
             switch (second / 4) % 6 {
             case 0: testing.showNotification(.long)
-            case 1: testing.showDevice(hasLongName: false)
+            case 1: testing.showDevice(.earbuds)
             case 2: testing.showIndicator(.volume)
             case 3: testing.showIndicator(.brightness)
             case 4: testing.showNetwork(.wifiConnected)

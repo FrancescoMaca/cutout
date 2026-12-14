@@ -62,10 +62,14 @@ struct TestingSettingsPage: View {
                 .fixedSize()
             }
             SettingsRow("Bluetooth Device") {
-                HStack {
-                    Button("Connect") { testing.showDevice(hasLongName: false) }
-                    Button("Long Name") { testing.showDevice(hasLongName: true) }
+                Menu("Show") {
+                    Button("Earbuds (Left, Right, Case)") { testing.showDevice(.earbuds) }
+                    Button("Earbuds, Low Battery") { testing.showDevice(.lowBattery) }
+                    Button("Long Name") { testing.showDevice(.longName) }
+                    Button("Headphones (One Battery)") { testing.showDevice(.headphones) }
+                    Button("No Battery Level") { testing.showDevice(.noBattery) }
                 }
+                .fixedSize()
             }
             SettingsRow("Screenshot") {
                 Button("Show") { testing.showScreenshot() }

@@ -31,6 +31,7 @@ final class ProjectManager: ObservableObject {
     /// Folders the user said aren't projects. They stay visible in the browser, so none is lost.
     @Published private(set) var dismissed: Set<String> = []
     private var browserWindow: NSWindow?
+    private var browserObservers: [NSObjectProtocol] = []
     private var loop: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
     private var ticks = 0
@@ -108,6 +109,36 @@ final class ProjectManager: ObservableObject {
         save()
     }
 
+    /// Moves a project, or a group with all its parts, to the Trash, and forgets it. Returns what
+    /// went wrong, or nil. It can be put back from the Trash.
+    func moveToTrash(_ path: String) async -> String? {
+        let inside = { (other: String) in other == path || other.hasPrefix(path + "/") }
+        if inUse.contains(where: inside) { return "It's open right now." }
+        if busy.keys.contains(where: inside) { return "It's busy right now." }
+        guard path.count > 1, path != FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path else {
+            return "That folder can't be removed."
+        }
+        let error: String? = await Task.detached {
+            do {
+                try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        }.value
+        if let error { return error }
+
+        tracked.removeAll { inside($0.path) }
+        suggestions.removeAll { inside($0.path) }
+        for key in offloaded.keys where inside(key) { offloaded[key] = nil }
+        for key in problems.keys where inside(key) { problems[key] = nil }
+        dismissed = dismissed.filter { !inside($0) }
+        save()
+        saveOffloaded()
+        defaults.set(Array(dismissed), forKey: Key.dismissed)
+        return nil
+    }
+
     func dismiss(_ project: Project) {
         dismissed.insert(project.path)
         suggestions.removeAll { $0.path == project.path }
@@ -128,11 +159,16 @@ final class ProjectManager: ObservableObject {
     func showBrowser() {
         if browserWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 680),
-                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
+            // The browser draws its own title in the header row, next to the window buttons.
             window.title = "Project Browser"
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+            browserObservers = WindowButtons.keepPlaced(in: window)
             window.isReleasedWhenClosed = false
-            window.minSize = NSSize(width: 560, height: 400)
+            window.minSize = NSSize(width: 680, height: 400)
             let controller = NSHostingController(rootView: ProjectBrowserView(projects: self))
             controller.sizingOptions = []
             window.contentViewController = controller
@@ -146,6 +182,7 @@ final class ProjectManager: ObservableObject {
         }
         NSApp.activate(ignoringOtherApps: true)
         browserWindow?.makeKeyAndOrderFront(nil)
+        WindowButtons.place(in: browserWindow)
     }
 
     func chooseFolder() {

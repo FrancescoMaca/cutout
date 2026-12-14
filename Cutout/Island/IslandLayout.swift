@@ -264,6 +264,9 @@ struct IslandLayout {
             // Room for a row of buttons when it has any.
             let hasButtons = notification.actions.contains { !$0.isDismissal }
             return CGSize(width: 400, height: closedHeight + 70 + (hasButtons ? 38 : 0))
+        case .device(let device):
+            // Earbuds have three batteries, which get a row of their own.
+            return CGSize(width: 400, height: closedHeight + (device.levels.count > 1 ? 112 : 70))
         case .clipboardNotSaved:
             return CGSize(width: 420, height: closedHeight + 82)
         case .charging:
@@ -273,7 +276,7 @@ struct IslandLayout {
             return CGSize(width: max(baseWidth * 0.5, idleWidth + 16), height: closedHeight)
         case .hud, .networkClosed:
             return CGSize(width: baseWidth, height: closedHeight)
-        case .musicPreview, .networkOpen, .agent, .device, .screenshot, .timerDone:
+        case .musicPreview, .networkOpen, .agent, .screenshot, .timerDone:
             return previewSize
         }
     }
@@ -286,9 +289,9 @@ struct IslandLayout {
         if usesIdleNotch && hasHardwareNotch { return 8 }
         switch mode {
         case .closed, .pinch, .hud, .networkClosed, .charging: return 12
-        case .musicPreview, .networkOpen, .agent, .device, .screenshot, .timerDone: return 24
+        case .musicPreview, .networkOpen, .agent, .screenshot, .timerDone: return 24
         case .peek: return 24
-        case .notification, .clipboardNotSaved: return 28
+        case .notification, .device, .clipboardNotSaved: return 28
         case .expanded: return 32
         }
     }

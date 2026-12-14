@@ -175,7 +175,7 @@ final class NotificationMirror: ObservableObject {
 
     /// The island is done with it. If it still waits for an answer, macOS shows it again.
     func release(_ notification: IslandNotification) {
-        guard notification.actions.contains(where: { !$0.isDismissal }) else { return }
+        guard notification.needsAnswer else { return }
         reader?.release(notification.id)
     }
 

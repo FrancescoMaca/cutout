@@ -406,9 +406,13 @@ struct IslandView: View {
                     .transition(.opacity.combined(with: .offset(y: -14)))
             }
         case .device(let device):
-            DeviceToastView(device: device, size: layout.previewSize)
-                .offset(y: 10)
-                .transition(.opacity.combined(with: .offset(y: 6)))
+            DeviceToastView(
+                device: device,
+                size: CGSize(width: layout.size.width, height: layout.size.height - model.closedHeight)
+            )
+            .offset(y: model.closedHeight)
+            .id(device.id)
+            .transition(.opacity.combined(with: .offset(y: -8)))
         case .notification(let notification):
             NotificationToastView(
                 notification: notification,

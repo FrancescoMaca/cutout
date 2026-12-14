@@ -16,6 +16,11 @@ nonisolated struct NotificationAction: Equatable, Sendable, Hashable {
 
 nonisolated struct IslandNotification: Identifiable, Equatable, Sendable {
     var actions: [NotificationAction] = []
+    /// A button that only opens the notification, so ignoring it loses nothing. Anything else,
+    /// such as "Later" or "Restart", is a question that waits for an answer.
+    var needsAnswer: Bool {
+        actions.contains { !$0.isDismissal && $0.title.lowercased() != "show details" }
+    }
     let id: String
     let appName: String
     let title: String
@@ -356,7 +361,7 @@ nonisolated final class NotificationReader: @unchecked Sendable {
         return IslandNotification(
             // Only an alert's buttons do their job on their own. A banner's, such as Reply, would
             // only open something on the macOS banner, which is hidden.
-            actions: actions(of: banner).filter { (string(banner, kAXSubroleAttribute) ?? "").contains("Alert") || $0.isDismissal },
+            actions: actions(of: banner).filter { ((string(banner, kAXSubroleAttribute) ?? "").contains("Alert") && $0.title.lowercased() != "settings") || $0.isDismissal },
             id: [identifier, title, subtitle, body].joined(separator: "|"),
             appName: appName,
             title: title,
