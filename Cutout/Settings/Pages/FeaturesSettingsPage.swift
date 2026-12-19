@@ -41,6 +41,15 @@ struct FeaturesSettingsPage: View {
             }
             .disabled(!settings.enableClipboard)
 
+            SettingsSection("Shelf") {
+                SettingsPicker(.shelfRows, selection: $settings.shelfRows) {
+                    Text("1 Row").tag(1)
+                    Text("2 Rows").tag(2)
+                }
+            } footer: {
+                SettingsFooter("Drag a file or folder onto the island to put it on the shelf. Its menu lists what can be done with it.")
+            }
+
             SettingsSection("Screenshots") {
                 SettingsToggle(.screenshotDetection, isOn: $settings.enableScreenshots)
                 SettingsRow(.screenshotFolder) {

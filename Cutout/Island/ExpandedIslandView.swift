@@ -5,6 +5,7 @@ import Combine
 struct ExpandedIslandView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var settings: SettingsManager
+    @ObservedObject var fileJobs: FileJobCenter
     let layout: IslandLayout
 
     @Namespace private var tabSelection
@@ -14,6 +15,7 @@ struct ExpandedIslandView: View {
     init(model: IslandModel, layout: IslandLayout) {
         self.model = model
         self.settings = model.environment.settings
+        self.fileJobs = model.environment.fileJobs
         self.layout = layout
     }
 
@@ -38,6 +40,13 @@ struct ExpandedIslandView: View {
                 .background {
                     ScrollSwipeCatcher { model.handleScroll($0) }
                 }
+
+            // A file tool at work, as a bar on whichever page is open.
+            if layout.hasJobStrip, let job = fileJobs.visible {
+                JobRow(job: job, jobs: fileJobs, onOpenShelf: { model.select(.shelf) })
+                    .frame(width: layout.expandedContentSize.width, height: ShelfMetrics.jobHeight)
+                    .transition(.opacity)
+            }
 
             tabContent
                 .frame(width: layout.expandedContentSize.width, height: layout.expandedContentSize.height, alignment: .top)

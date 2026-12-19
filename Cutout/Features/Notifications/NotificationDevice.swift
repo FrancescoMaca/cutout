@@ -30,6 +30,13 @@ nonisolated enum NotificationDevice {
         }
     }
 
+    /// iPhone banners wrap the name in invisible direction marks, which would keep it from
+    /// matching anything.
+    static func clean(_ name: String) -> String {
+        String(name.unicodeScalars.filter { $0.properties.generalCategory != .format })
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The app's name leads the banner's spoken description, possibly next to the device wording.
     static func appName(fromDescription description: String) -> String {
         for part in description.components(separatedBy: ", ") {
@@ -37,7 +44,13 @@ nonisolated enum NotificationDevice {
                 of: #"[\s,:·\-–—(]*"# + marker + #"\)?"#, with: "",
                 options: [.regularExpression, .caseInsensitive]
             ).trimmingCharacters(in: .whitespaces)
-            if !name.isEmpty { return name }
+            // Some banners put the device after the name instead: "WhatsApp - iPhone".
+            let app = name.replacingOccurrences(
+                of: #"\s+[·\-–—]\s+[^·\-–—,]*\biPhone\b\)?$"#, with: "",
+                options: [.regularExpression, .caseInsensitive]
+            ).trimmingCharacters(in: .whitespaces)
+            if !app.isEmpty { return clean(app) }
+            if !name.isEmpty { return clean(name) }
         }
         return ""
     }

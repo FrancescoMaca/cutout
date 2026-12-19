@@ -40,6 +40,19 @@ final class ManualSystemControlMonitor {
         }
     }
 
+    /// For a key Cutout handled itself, which macOS therefore never sent on to be observed.
+    func noteHandledKey(isBrightness: Bool) {
+        if isBrightness {
+            brightnessInputGeneration += 1
+            lastBrightnessInputDate = Date()
+            NotificationCenter.default.post(name: .cutoutManualBrightnessInput, object: nil)
+        } else {
+            volumeInputGeneration += 1
+            lastVolumeInputDate = Date()
+            NotificationCenter.default.post(name: .cutoutManualVolumeInput, object: nil)
+        }
+    }
+
     func recentBrightnessInput(after generation: Int, maximumAge: TimeInterval = 1.2) -> Int? {
         guard brightnessInputGeneration > generation,
               Date().timeIntervalSince(lastBrightnessInputDate) <= maximumAge else {

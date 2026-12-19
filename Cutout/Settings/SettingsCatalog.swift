@@ -26,6 +26,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case animations
     case calls
     case notifications
+    case spotlight
     case features
     case passwords
     case weather
@@ -37,7 +38,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     static let groups: [SettingsCategoryGroup] = [
         SettingsCategoryGroup(title: "Island", categories: [.general, .customization, .idle]),
         SettingsCategoryGroup(title: "Activity", categories: [.music, .animations, .calls, .notifications]),
-        SettingsCategoryGroup(title: "Tools", categories: [.features, .passwords, .weather, .agents]),
+        SettingsCategoryGroup(title: "Tools", categories: [.spotlight, .features, .passwords, .weather, .agents]),
         SettingsCategoryGroup(title: "Developer", categories: [.projects, .testing])
     ]
 
@@ -52,6 +53,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .animations: return "System Indicators"
         case .calls: return "Calls"
         case .notifications: return "Notifications"
+        case .spotlight: return "Spotlight"
         case .features: return "Features"
         case .passwords: return "Passwords"
         case .weather: return "Weather"
@@ -71,6 +73,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .animations: return .orange
         case .calls: return .green
         case .notifications: return .red
+        case .spotlight: return .yellow
         case .features: return .blue
         case .passwords: return .teal
         case .weather: return .cyan
@@ -89,6 +92,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .animations: return "speaker.wave.2.fill"
         case .calls: return "phone.fill"
         case .notifications: return "bell.badge.fill"
+        case .spotlight: return "magnifyingglass"
         case .features: return "square.grid.2x2.fill"
         case .passwords: return "key.fill"
         case .weather: return "cloud.sun.fill"
@@ -105,13 +109,15 @@ enum SettingID: String, CaseIterable, Identifiable {
     case islandStyle, edgeColor, edgeClearance, artworkTint, transparency, hoverPreview
     case idleBattery, idleTime, idleDate, idleWeather, idleEvent, idleCPU, idleMemory, idleDownload
     case showAtOnce, keepIdleItems
-    case nowPlaying, audioVisualizer, trackPreview, spotifyShuffle, batteryStatus, lowBattery
-    case volume, brightness, displayStyle, focusChanges, focusDuration, networkChanges
+    case nowPlaying, audioVisualizer, trackPreview, spotifyShuffle, lyricsTranslation, batteryStatus, lowBattery
+    case volume, brightness, replacePopups, displayStyle, focusChanges, focusDuration, networkChanges
     case showCalls, faceTimeContact, browserDetection, discordControls
     case showNotifications, hideBanners, phoneIcons
+    case spotlightMode, spotlightPhoneApps, spotlightWebEngine, spotlightRecents, spotlightLook, spotlightClarity
     case clipboardHistory, historyLimit, saveHistory
     case sensitiveHandling, sensitiveMask, sensitiveExpiry, sensitiveLock, sensitiveWarning
     case screenshotDetection, screenshotFolder, clipboardScreenshots, clipboardScreenshotLifetime
+    case shelfRows
     case tabWeather, tabSystem, tabBluetooth, tabActions
     case vaultAutoLock, vaultKeyRemoval, vaultClipboard, passwordsInIsland
     case location, units
@@ -129,18 +135,20 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .idleBattery, .idleTime, .idleDate, .idleWeather, .idleEvent, .idleCPU, .idleMemory,
              .idleDownload, .showAtOnce, .keepIdleItems:
             return .idle
-        case .nowPlaying, .audioVisualizer, .trackPreview, .spotifyShuffle, .batteryStatus, .lowBattery:
+        case .nowPlaying, .audioVisualizer, .trackPreview, .spotifyShuffle, .lyricsTranslation, .batteryStatus, .lowBattery:
             return .music
-        case .volume, .brightness, .displayStyle, .focusChanges, .focusDuration, .networkChanges:
+        case .volume, .brightness, .replacePopups, .displayStyle, .focusChanges, .focusDuration, .networkChanges:
             return .animations
         case .showCalls, .faceTimeContact, .browserDetection, .discordControls:
             return .calls
         case .showNotifications, .hideBanners, .phoneIcons:
             return .notifications
+        case .spotlightMode, .spotlightPhoneApps, .spotlightWebEngine, .spotlightRecents, .spotlightLook, .spotlightClarity:
+            return .spotlight
         case .clipboardHistory, .historyLimit, .saveHistory, .sensitiveHandling, .sensitiveMask,
              .sensitiveExpiry, .sensitiveLock, .sensitiveWarning, .screenshotDetection, .screenshotFolder,
              .clipboardScreenshots, .clipboardScreenshotLifetime,
-             .tabWeather, .tabSystem, .tabBluetooth, .tabActions:
+             .shelfRows, .tabWeather, .tabSystem, .tabBluetooth, .tabActions:
             return .features
         case .vaultAutoLock, .vaultKeyRemoval, .vaultClipboard, .passwordsInIsland:
             return .passwords
@@ -181,10 +189,12 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .audioVisualizer: return "Animate Visualizer With System Audio"
         case .trackPreview: return "Track Preview Duration"
         case .spotifyShuffle: return "Control Spotify Shuffle With AppleScript"
+        case .lyricsTranslation: return "Translate Lyrics"
         case .batteryStatus: return "Show Battery When Charging Starts"
         case .lowBattery: return "Low Battery Alert"
         case .volume: return "Volume"
         case .brightness: return "Brightness"
+        case .replacePopups: return "Replace the macOS Pop-ups"
         case .displayStyle: return "Display Style"
         case .focusChanges: return "Focus Changes"
         case .focusDuration: return "Display Duration"
@@ -196,8 +206,15 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .showNotifications: return "Show Notifications in the Island"
         case .hideBanners: return "Replace Standard macOS Banners"
         case .phoneIcons: return "Fetch Icons for iPhone Apps"
+        case .spotlightMode: return "Spotlight"
+        case .spotlightPhoneApps: return "Include iPhone Apps"
+        case .spotlightWebEngine: return "Web Search"
+        case .spotlightRecents: return "Recent Items"
+        case .spotlightLook: return "Background"
+        case .spotlightClarity: return "Transparency"
         case .clipboardHistory: return "Clipboard History"
         case .historyLimit: return "History Limit"
+        case .shelfRows: return "Rows on the Shelf"
         case .saveHistory: return "Keep History After Quitting"
         case .sensitiveHandling: return "When Sensitive Text Is Copied"
         case .sensitiveMask: return "Hide Sensitive Text Until Hovered"
@@ -233,11 +250,19 @@ enum SettingID: String, CaseIterable, Identifiable {
     }
 
     /// The line under the name. Settings that explain themselves have none.
+    /// A small tag beside the name, for features that are still being tried out.
+    var badge: String? {
+        self == .lyricsTranslation ? "Beta" : nil
+    }
+
     var detail: String? {
         switch self {
         case .audioVisualizer: return "Audio is never saved."
+        case .shelfRows: return "Files on the shelf stay under the island, scrolling sideways. This is how many rows of them show."
+        case .lyricsTranslation: return "Shown in smaller type under each line, translated on your Mac. Songs already in that language are left alone."
         case .sensitiveHandling: return "Passwords, cards, Social Security numbers, keys and tokens."
         case .passwordsInIsland: return "Turning this off also locks the vault."
+        case .replacePopups: return "Cutout handles the volume and brightness keys itself, so macOS has no pop-up to show. Needs Accessibility."
         case .autoOffloadProjects: return "Removes folders such as node_modules that a command can bring back. Your own files are never touched."
         case .restoreProjectsOnOpen: return "Runs the install command when a project opens in VS Code, Xcode or a terminal."
         default: return nil
@@ -263,8 +288,10 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .showAtOnce, .keepIdleItems: return "live activities calls timers music"
         case .audioVisualizer: return "bars waveform system audio recording privacy permission"
         case .trackPreview: return "song popup seconds"
+        case .lyricsTranslation: return "language translate lyrics apple music subtitle"
         case .batteryStatus, .lowBattery: return "charging power percent"
         case .volume, .brightness: return "hud animation indicator"
+        case .replacePopups: return "hud osd popup overlay media keys system volume slider top right accessibility"
         case .displayStyle: return "bar percentage percent"
         case .focusChanges, .focusDuration: return "do not disturb animation"
         case .networkChanges: return "wifi wi-fi internet connection"
@@ -274,9 +301,16 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .discordControls: return "voice channel server soundboard webcam camera mute connect client id"
         case .showNotifications: return "banners accessibility alerts"
         case .phoneIcons: return "app store"
+        case .spotlightMode: return "search command space cmd shortcut launcher keyboard find files apps"
+        case .spotlightPhoneApps: return "search app store ios privacy network prefix"
+        case .spotlightWebEngine: return "web google duckduckgo bing brave browser search engine"
+        case .spotlightRecents: return "history clear recent opened"
+        case .spotlightLook: return "search appearance glass frosted solid opaque dark tinted theme"
+        case .spotlightClarity: return "search see-through glass opacity blur"
         case .clipboardHistory, .historyLimit, .saveHistory: return "copy paste privacy"
         case .sensitiveHandling, .sensitiveMask, .sensitiveExpiry, .sensitiveLock, .sensitiveWarning:
             return "clipboard password ssn social security credit card token key secret private warning triangle copy paste"
+        case .shelfRows: return "files drag drop tray strip scroll height"
         case .screenshotDetection, .screenshotFolder: return "capture screen location"
         case .clipboardScreenshots, .clipboardScreenshotLifetime:
             return "control command shift 4 screenshot clipboard copy autosave expire delete time to live"

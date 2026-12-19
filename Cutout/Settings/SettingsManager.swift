@@ -10,6 +10,25 @@ enum DisplayTarget: String, CaseIterable, Identifiable {
     var title: String { self == .builtIn ? "Built-in display" : "Main display" }
 }
 
+/// What handles ⌘Space.
+enum SpotlightMode: String, CaseIterable, Identifiable {
+    /// Cutout's own search.
+    case on
+    /// The Mac's Spotlight, left alone.
+    case native
+    /// Nothing is bound to ⌘Space.
+    case disabled
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .on: return "On"
+        case .native: return "Native"
+        case .disabled: return "Disabled"
+        }
+    }
+}
+
 enum TemperatureUnit: String, CaseIterable, Identifiable {
     case fahrenheit
     case celsius
@@ -58,6 +77,31 @@ final class SettingsManager: ObservableObject {
         didSet { applyLaunchAtLogin() }
     }
 
+    /// Handles the volume and brightness keys itself, so macOS has no pop-up of its own to show.
+    @Published var replaceSystemPopups: Bool = SettingsManager.value("replaceSystemPopups", true) {
+        didSet { save(replaceSystemPopups, "replaceSystemPopups") }
+    }
+
+    // MARK: Spotlight
+    @Published var spotlightMode = SpotlightMode(rawValue: SettingsManager.value("spotlightMode", "")) ?? .native {
+        didSet { save(spotlightMode.rawValue, "spotlightMode") }
+    }
+    /// Looks up iPhone apps in the App Store as you type, which sends what you typed to Apple.
+    /// Which search web: opens in the browser.
+    @Published var spotlightWebEngine: String = SettingsManager.value("spotlightWebEngine", WebSearchEngine.google.rawValue) {
+        didSet { save(spotlightWebEngine, "spotlightWebEngine") }
+    }
+    /// "island" follows the island's own background. Otherwise a SpotlightLook name.
+    @Published var spotlightLook: String = SettingsManager.value("spotlightLook", SpotlightLook.island.rawValue) {
+        didSet { save(spotlightLook, "spotlightLook") }
+    }
+    @Published var spotlightClarity: Double = SettingsManager.value("spotlightClarity", 0.6) {
+        didSet { save(spotlightClarity, "spotlightClarity") }
+    }
+    @Published var spotlightPhoneApps: Bool = SettingsManager.value("spotlightPhoneApps", true) {
+        didSet { save(spotlightPhoneApps, "spotlightPhoneApps") }
+    }
+
     // MARK: Customization
     @Published var edgeColor = IslandEdgeColor(rawValue: SettingsManager.value("edgeColor", "")) ?? .automatic {
         didSet { save(edgeColor.rawValue, "edgeColor") }
@@ -89,6 +133,10 @@ final class SettingsManager: ObservableObject {
     /// Keeps two lines of lyrics under the closed island while Apple Music plays.
     @Published var notchLyrics: Bool = SettingsManager.value("notchLyrics", false) {
         didSet { save(notchLyrics, "notchLyrics") }
+    }
+    /// The language lyrics are translated into, as a language code such as "en". Empty for none.
+    @Published var lyricsTranslation: String = SettingsManager.value("lyricsTranslation", "") {
+        didSet { save(lyricsTranslation, "lyricsTranslation") }
     }
     @Published var enableSpotifyAppleScriptControl: Bool = SettingsManager.value("spotifyAppleScript", false) {
         didSet { save(enableSpotifyAppleScriptControl, "spotifyAppleScript") }
@@ -200,6 +248,10 @@ final class SettingsManager: ObservableObject {
     }
     @Published var warnWhenSensitiveSkipped: Bool = SettingsManager.value("warnWhenSensitiveSkipped", true) {
         didSet { save(warnWhenSensitiveSkipped, "warnWhenSensitiveSkipped") }
+    }
+    /// How many rows of files the shelf shows under the island: 1 or 2.
+    @Published var shelfRows: Int = min(max(SettingsManager.value("shelfRows", 1), 1), 2) {
+        didSet { save(shelfRows, "shelfRows") }
     }
     @Published var enableScreenshots: Bool = SettingsManager.value("enableScreenshots", true) {
         didSet { save(enableScreenshots, "enableScreenshots") }

@@ -233,8 +233,18 @@ struct SettingsRow<Control: View>: View {
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(SettingsMetrics.labelFont)
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(SettingsMetrics.labelFont)
+                        if let badge = anchor?.badge {
+                            Text(badge.uppercased())
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(.quaternary, in: Capsule())
+                        }
+                    }
                     if let detail {
                         Text(detail)
                             .font(SettingsMetrics.detailFont)

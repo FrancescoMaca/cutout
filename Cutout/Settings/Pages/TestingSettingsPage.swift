@@ -71,6 +71,9 @@ struct TestingSettingsPage: View {
                 }
                 .fixedSize()
             }
+            SettingsRow("Search", detail: "Works whatever the Spotlight setting is.") {
+                Button("Show") { testing.showSpotlight() }
+            }
             SettingsRow("Screenshot") {
                 Button("Show") { testing.showScreenshot() }
             }

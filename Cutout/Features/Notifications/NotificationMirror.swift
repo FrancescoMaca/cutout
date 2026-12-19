@@ -41,7 +41,8 @@ final class NotificationMirror: ObservableObject {
         notification.isFromPhone ? phoneAppIcons[notification.appName] : nil
     }
 
-    private func fetchPhoneAppIcon(for notification: IslandNotification) {
+    /// Also asked for by a popup that is showing without the icon, in case the first try was missed.
+    func fetchPhoneAppIcon(for notification: IslandNotification) {
         let name = notification.appName
         guard fetchesPhoneAppIcons, notification.isFromPhone, !name.isEmpty,
               icon(for: name) == nil, !searchedAppNames.contains(name) else { return }

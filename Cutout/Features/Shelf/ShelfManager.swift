@@ -13,6 +13,8 @@ struct ShelfItem: Identifiable, Equatable {
 @MainActor
 final class ShelfManager: ObservableObject {
     @Published private(set) var items: [ShelfItem] = []
+    /// The files picked for something to be done to them, by path.
+    @Published private(set) var selection: Set<String> = []
 
     private let storeKey = "shelfBookmarks"
     private let maxItems = 40
@@ -51,12 +53,89 @@ final class ShelfManager: ObservableObject {
 
     func remove(_ item: ShelfItem) {
         items.removeAll { $0.id == item.id }
+        selection.remove(item.id)
+        save()
+    }
+
+    func removeURLs(_ urls: [URL]) {
+        let paths = Set(urls.map(\.path))
+        items.removeAll { paths.contains($0.id) }
+        selection.subtract(paths)
         save()
     }
 
     func clear() {
         items = []
+        selection = []
         save()
+    }
+
+    /// The file a ⇧-click range starts from.
+    private var anchor: String?
+    /// A short line about what was just done, such as "Copied 3 files".
+    @Published private(set) var notice: String?
+    private var noticeTask: Task<Void, Never>?
+
+    /// A click as Finder takes it: alone it picks only that file, ⌘ adds or takes away one, and ⇧
+    /// picks everything between the last click and this one.
+    func click(_ item: ShelfItem, modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.shift), let anchor,
+           let from = items.firstIndex(where: { $0.id == anchor }), let to = items.firstIndex(where: { $0.id == item.id }) {
+            let range = items[min(from, to)...max(from, to)].map(\.id)
+            selection = modifiers.contains(.command) ? selection.union(range) : Set(range)
+        } else if modifiers.contains(.command) {
+            if selection.contains(item.id) { selection.remove(item.id) } else { selection.insert(item.id) }
+            anchor = item.id
+        } else {
+            selection = [item.id]
+            anchor = item.id
+        }
+    }
+
+    func setSelection(_ ids: Set<String>) { selection = ids }
+    func selectAll() { selection = Set(items.map(\.id)); anchor = items.first?.id }
+    func clearSelection() { selection = []; anchor = nil }
+
+    var selectedURLs: [URL] { items.filter { selection.contains($0.id) }.map(\.url) }
+
+    func say(_ text: String) {
+        notice = text
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
+    }
+
+    /// The picked files on the clipboard, which Finder and most apps paste as files.
+    func copySelection() {
+        let urls = selectedURLs
+        guard !urls.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects(urls as [NSURL])
+        say(urls.count == 1 ? "Copied 1 file" : "Copied \(urls.count) files")
+    }
+
+    /// Files copied in Finder are added to the shelf.
+    func pasteFiles() {
+        let urls = (NSPasteboard.general.readObjects(forClasses: [NSURL.self],
+                                                     options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        guard !urls.isEmpty else { return }
+        add(urls)
+        say(urls.count == 1 ? "Added 1 file" : "Added \(urls.count) files")
+    }
+
+    func removeSelected() {
+        let urls = selectedURLs
+        guard !urls.isEmpty else { return }
+        removeURLs(urls)
+    }
+
+    /// What an action on this file applies to: all the picked files if it is one of them, else just it.
+    func targets(for item: ShelfItem) -> [URL] {
+        guard selection.contains(item.id) else { return [item.url] }
+        return items.filter { selection.contains($0.id) }.map(\.url)
     }
 
     /// Drops entries whose file has since been moved or deleted.
@@ -64,6 +143,7 @@ final class ShelfManager: ObservableObject {
         let present = items.filter { FileManager.default.fileExists(atPath: $0.url.path) }
         if present.count != items.count {
             items = present
+            selection.formIntersection(Set(present.map(\.id)))
             save()
         }
     }

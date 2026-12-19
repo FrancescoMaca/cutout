@@ -26,6 +26,42 @@ if ! build/vault-tests >> build/tests.log 2>&1; then
 fi
 tail -n 1 build/tests.log
 
+# WebP: macOS can read it but not write it, so a small library built from libwebp does the writing.
+# Without libwebp (brew install webp) Cutout is built without it and says so when asked for WebP.
+WEBP_LIB=build/CutoutWebP.dylib
+WEBP_DIR=$(brew --prefix webp 2>/dev/null || echo /opt/homebrew/opt/webp)
+rm -f "$WEBP_LIB"
+if [ -f "$WEBP_DIR/lib/libwebp.a" ] && [ -f "$WEBP_DIR/lib/libsharpyuv.a" ]; then
+    xcrun clang -dynamiclib -O2 -target "$(uname -m)-apple-macos14.6" -I"$WEBP_DIR/include" \
+        -o "$WEBP_LIB" WebP/cutout_webp.c "$WEBP_DIR/lib/libwebp.a" "$WEBP_DIR/lib/libsharpyuv.a" 2>/dev/null \
+        || rm -f "$WEBP_LIB"
+fi
+[ -f "$WEBP_LIB" ] || echo "Note: libwebp wasn't found, so this build can't write WebP files (brew install webp)."
+
+# The file tools' tests: conversions, media, documents and folders, on files they make themselves.
+if ! xcrun swiftc -O -suppress-warnings -target "$(uname -m)-apple-macos14.6" -o build/filetools-tests \
+        Cutout/Features/FileTools/Core/*.swift Tests/FileToolsTests/main.swift > build/filetools-tests.log 2>&1; then
+    cat build/filetools-tests.log
+    echo "Building the file tools' tests failed. Full log: build/filetools-tests.log"
+    exit 1
+fi
+if ! CUTOUT_WEBP_LIB="$PWD/$WEBP_LIB" build/filetools-tests >> build/filetools-tests.log 2>&1; then
+    cat build/filetools-tests.log
+    echo "The file tools' tests failed, so Cutout wasn't built. Full log: build/filetools-tests.log"
+    exit 1
+fi
+tail -n 1 build/filetools-tests.log
+
+# The search's tests: prefixes, ranking, the apps on this Mac and the App Store's answers.
+if ! xcrun swiftc -O -suppress-warnings -target "$(uname -m)-apple-macos14.6" -o build/spotlight-tests \
+        Cutout/Features/Spotlight/Core/*.swift Tests/SpotlightTests/main.swift > build/spotlight-tests.log 2>&1 \
+        || ! build/spotlight-tests >> build/spotlight-tests.log 2>&1; then
+    cat build/spotlight-tests.log
+    echo "The search's tests failed, so Cutout wasn't built. Full log: build/spotlight-tests.log"
+    exit 1
+fi
+tail -n 1 build/spotlight-tests.log
+
 if ! xcodebuild -project Cutout.xcodeproj -scheme Cutout -configuration Release \
         -derivedDataPath build/DerivedData build > build/build.log 2>&1; then
     echo "Build failed. Errors:"
@@ -56,6 +92,10 @@ if ! xcrun clang -dynamiclib -fobjc-arc -O2 -target "$(uname -m)-apple-macos14.6
 fi
 cp PlayerWatch/players.pl build/Cutout.app/Contents/Resources/players.pl
 
+if [ -f "$WEBP_LIB" ]; then
+    cp "$WEBP_LIB" build/Cutout.app/Contents/Resources/CutoutWebP.dylib
+fi
+
 # macOS ties permissions such as Accessibility to the app's signature. The default "run locally"
 # signature changes with every build, so sign with a certificate that stays the same if there is one.
 find_identity() {
@@ -71,6 +111,8 @@ IDENTITY=$(find_identity "Cutout Dev")
 # Adding the helper means signing again, even without a certificate ("-" is the local signature).
 codesign --force --sign "${IDENTITY:--}" "$HELPER"
 codesign --force --sign "${IDENTITY:--}" "$WATCH"
+[ -f build/Cutout.app/Contents/Resources/CutoutWebP.dylib ] \
+    && codesign --force --sign "${IDENTITY:--}" build/Cutout.app/Contents/Resources/CutoutWebP.dylib
 codesign --force --sign "${IDENTITY:--}" build/Cutout.app/Contents/Frameworks/MediaRemoteAdapter.framework
 # The hardened runtime stops other programs attaching a debugger to Cutout or injecting code
 # into it, which protects the password vault while it's unlocked.

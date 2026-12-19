@@ -27,10 +27,12 @@ final class AppEnvironment {
     let fans = FanController()
     let bluetooth = BluetoothManager()
     let keepAwake = KeepAwakeManager()
+    let mediaKeys = MediaKeyInterceptor()
     let launcher = AppLauncherManager()
     let shortcuts = ShortcutsManager()
     let timer = TimerManager()
     let shelf = ShelfManager()
+    let fileJobs = FileJobCenter()
     let calendar = CalendarManager()
     let camera = CameraManager()
     let prompter = PrompterManager()
@@ -41,6 +43,7 @@ final class AppEnvironment {
     let discord = DiscordManager()
     lazy var vault = VaultManager(settings: settings)
     lazy var testing = TestingCenter(environment: self)
+    lazy var spotlight = SpotlightController(settings: settings)
 
     private lazy var settingsWindow = SettingsWindowController(environment: self)
     private lazy var vaultWindow = VaultWindowController(manager: vault, settings: settings)
@@ -69,6 +72,8 @@ final class AppEnvironment {
 
     /// Each publisher sends its current value on subscribe, so this also does the initial start.
     func startFeatures() {
+        // What a tool makes goes on the shelf, ready to drag out.
+        fileJobs.onFiles = { [weak shelf = self.shelf] urls in shelf?.add(urls) }
         audioOutput.onOutputChange = { [weak music = self.music] in music?.outputDeviceChanged() }
         audioOutput.start()
         appAudio.start()
@@ -145,6 +150,20 @@ final class AppEnvironment {
             }
             .store(in: &cancellables)
 
+        // The island's indicator needs to hear of a key that macOS never gets to see.
+        mediaKeys.onHandled = { isBrightness in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { ManualSystemControlMonitor.shared.noteHandledKey(isBrightness: isBrightness) }
+            }
+        }
+        settings.$replaceSystemPopups
+            .combineLatest(settings.$showSoundStatus, settings.$showBrightnessStatus)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] replace, sound, brightness in
+                self?.mediaKeys.configure(volume: replace && sound, brightness: replace && brightness)
+            }
+            .store(in: &cancellables)
+
         settings.$hideSystemBanners
             .removeDuplicates()
             .sink { [weak self] hides in self?.notifications.setHidesBanners(hides) }
@@ -187,5 +206,6 @@ final class AppEnvironment {
         discord.setEnabled(false)
         AudioLevelMonitor.shared.shutDown()
         keepAwake.deactivate()
+        mediaKeys.configure(volume: false, brightness: false)
     }
 }

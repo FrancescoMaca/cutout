@@ -37,6 +37,8 @@ final class NotchWindowController {
     private let environment: AppEnvironment
     private let model: IslandModel
     private var panel: NotchPanel?
+    private var hostingController: NSViewController?
+    private var dragRepin: Task<Void, Never>?
     /// Nil if this version of macOS can't do it, or if it hid the island.
     private var pinnedSpace = PinnedSpace()
     private var screenLock: ScreenLockMonitor?
@@ -84,12 +86,43 @@ final class NotchWindowController {
             prompter: environment.prompter,
             calls: environment.calls,
             discord: environment.discord,
-            lyrics: environment.notchLyrics
+            lyrics: environment.notchLyrics,
+            fileJobs: environment.fileJobs
         )
         let hosting = NSHostingController(rootView: rootView)
         // The window has a fixed size. Without this, SwiftUI tries to resize it while animating.
         hosting.sizingOptions = []
-        panel.contentViewController = hosting
+        hostingController = hosting
+
+        // Files are taken by AppKit directly. The catcher sits over SwiftUI's view, which doesn't
+        // pass drags on to views laid inside it.
+        let container = NSView(frame: NSRect(origin: .zero, size: IslandLayout.windowSize))
+        hosting.view.frame = container.bounds
+        hosting.view.autoresizingMask = [.width, .height]
+        container.addSubview(hosting.view)
+        let catcher = FileDropCatcher(frame: container.bounds)
+        catcher.isDragActive = { [weak model] in model?.isFileDragActive == true }
+        catcher.onTargeted = { [weak model] in model?.setDropTargeted($0) }
+        catcher.onDrop = { [weak model] urls in model?.handleDroppedURLs(urls) ?? false }
+        container.addSubview(catcher)
+        panel.contentView = container
+
+        // A window kept in the private space can't be dropped on: macOS only offers a drag to
+        // windows on the desktops. So the island goes back to them while files are being dragged.
+        model.$isFileDragActive.removeDuplicates().sink { [weak self] active in
+            guard let self, let panel = self.panel else { return }
+            self.dragRepin?.cancel()
+            if active {
+                self.pinnedSpace?.unpin(panel)
+            } else {
+                // A drop lands as the button comes up, so wait for it before pinning again.
+                self.dragRepin = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(700))
+                    guard !Task.isCancelled, let self, let panel = self.panel else { return }
+                    self.pinnedSpace?.pin(panel)
+                }
+            }
+        }.store(in: &cancellables)
         self.panel = panel
 
         videoMonitor = FullScreenVideoMonitor(
@@ -267,6 +300,9 @@ final class NotchWindowController {
         panel.setFrame(frame, display: true)
         pin()
     }
+
+    /// The display the island is on.
+    func currentScreen() -> NSScreen? { targetScreen() }
 
     private func targetScreen() -> NSScreen? {
         let screens = NSScreen.screens

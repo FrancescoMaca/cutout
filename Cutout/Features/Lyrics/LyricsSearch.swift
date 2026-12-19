@@ -92,7 +92,37 @@ nonisolated enum LyricsSearch {
                 }
             }
         }
+
+        // The channel is often not the artist: a re-upload under another name, or a label. When
+        // the artist can't be matched, the same title with the same length (to within two
+        // seconds) is as good as a name, and still rules out a different song.
+        if query.duration > 0 {
+            for reading in readings(of: query) {
+                switch await lookUpByLength(title: reading.title, duration: query.duration) {
+                case .found(let lyrics): return .found(lyrics)
+                case .failed: hasFailed = true
+                case .notFound: break
+                }
+            }
+        }
         return hasFailed ? .failed : .notFound
+    }
+
+    /// Records of the same title whose length is the song's, whoever they say the artist is.
+    private static func lookUpByLength(title: String, duration: Int) async -> Outcome {
+        switch await request("search", [URLQueryItem(name: "track_name", value: simpleTitle(title))]) {
+        case .failed: return .failed
+        case .missing: return .notFound
+        case .data(let data):
+            let records = (try? JSONDecoder().decode([Record].self, from: data)) ?? []
+            let close = records
+                .filter { sameTitle($0.trackName ?? "", title) && abs(($0.duration ?? 0) - Double(duration)) <= 2 }
+                .sorted { abs(($0.duration ?? 0) - Double(duration)) < abs(($1.duration ?? 0) - Double(duration)) }
+            for record in close {
+                if let lyrics = read(record, allowsTiming: true) { return .found(lyrics) }
+            }
+            return .notFound
+        }
     }
 
     /// What a video's title and channel could mean as a song and its artist, likeliest first.
@@ -115,6 +145,20 @@ nonisolated enum LyricsSearch {
             .trimmingCharacters(in: .whitespaces)
 
         var found: [(title: String, artist: String)] = []
+
+        // "Series Song - Real Title (TAG) - Channel": the channel repeated at the end and tags in
+        // brackets are noise, and each piece between dashes may be the song. These come before the
+        // whole title, since records filed under a long video title are often another song's.
+        var pieces = title.components(separatedBy: " - ").map { $0.trimmingCharacters(in: .whitespaces) }
+        if pieces.count > 1, let last = pieces.last, sameArtist(last, channel) { pieces.removeLast() }
+        if pieces.count > 1, !channel.isEmpty {
+            for piece in pieces.reversed() {
+                let bare = piece.replacingOccurrences(of: #"\s*[\(\[][^\)\]]*[\)\]]\s*$"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces)
+                if !bare.isEmpty { found.append((bare, channel)) }
+            }
+        }
+
         if let split = title.range(of: #"\s+[-–—]\s+"#, options: .regularExpression) {
             let left = String(title[..<split.lowerBound]).trimmingCharacters(in: .whitespaces)
             let right = String(title[split.upperBound...]).trimmingCharacters(in: .whitespaces)

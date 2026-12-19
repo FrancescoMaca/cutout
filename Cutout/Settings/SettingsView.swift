@@ -72,6 +72,8 @@ struct SettingsView: View {
             CallsSettingsPage(settings: settings, calls: calls, discord: discord)
         case .notifications:
             NotificationsSettingsPage(settings: settings, notifications: notifications)
+        case .spotlight:
+            SpotlightSettingsPage(settings: settings)
         case .features:
             FeaturesSettingsPage(settings: settings)
         case .passwords:

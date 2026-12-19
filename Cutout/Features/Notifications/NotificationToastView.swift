@@ -64,6 +64,9 @@ struct NotificationToastView: View {
         .frame(width: size.width, height: max(0, size.height), alignment: .top)
         .foregroundStyle(.white)
         .allowsHitTesting(false)
+        .task(id: notification.id) {
+            if notification.isFromPhone { mirror.fetchPhoneAppIcon(for: notification) }
+        }
     }
 
     /// An iPhone notification gets a phone on its icon, like macOS draws. When there is no icon

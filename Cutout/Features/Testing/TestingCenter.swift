@@ -209,6 +209,10 @@ final class TestingCenter: ObservableObject {
         }
     }
 
+    func showSpotlight() {
+        perform { [weak self] in self?.environment.spotlight.toggle() }
+    }
+
     func showScreenshot() {
         perform { [weak self] in
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("Cutout Test Screenshot.png")

@@ -4,6 +4,10 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let environment = AppEnvironment()
     private lazy var model = IslandModel(environment: environment)
+    private lazy var fileDrag = FileDragMonitor(
+        screen: { [weak self] in self?.windowController.currentScreen() },
+        isShelfOpen: { [weak self] in self?.model.isShelfShown == true },
+        onChange: { [weak self] active in self?.model.fileDragChanged(active) })
     private lazy var windowController = NotchWindowController(environment: environment, model: model)
     private lazy var menuBarController = MenuBarController(environment: environment, model: model)
     private var startupTask: Task<Void, Never>?
@@ -16,10 +20,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController.show()
         menuBarController.install()
 
+        fileDrag.start()
         environment.agents.start()
         environment.music.start()
         environment.network.start()
         environment.startFeatures()
+        environment.spotlight.attach(screen: { [weak self] in self?.windowController.currentScreen() })
+        environment.spotlight.start()
 
         // These two touch private system services, so give the window a moment first.
         startupTask = Task { [weak self] in
@@ -38,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         startupTask?.cancel()
         performanceRun?.cancel()
+        environment.spotlight.stop()
         environment.stopFeatures()
         environment.appAudio.shutDown()
         environment.music.stop()

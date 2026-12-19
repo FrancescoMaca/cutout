@@ -51,6 +51,8 @@ final class IslandModel: ObservableObject {
     @Published private(set) var peekChoice: PeekContent?
     /// True while files are being dragged over the island.
     @Published private(set) var isDropTargeted = false
+    /// Files are being dragged towards the notch, from any app.
+    @Published private(set) var isFileDragActive = false
 
     /// A drag that is opening or closing the island and hasn't been let go yet. `progress` is 0 where
     /// it started and 1 where it would end up, a little past either end while it is pulled too far.
@@ -247,7 +249,7 @@ final class IslandModel: ObservableObject {
     private var isBusy: Bool {
         switch mode {
         case .agent: return true
-        case .expanded: return isPointerInside || holdOpen || isPinned || isDropTargeted || isMenuOpen
+        case .expanded: return isPointerInside || holdOpen || isPinned || isDropTargeted || isFileDragActive || isMenuOpen
         default: return false
         }
     }
@@ -259,6 +261,7 @@ final class IslandModel: ObservableObject {
             isPinned = false
             pinnedForReading = false
             isDropTargeted = false
+            isFileDragActive = false
             showsMirror = false
             showsLyrics = false
             environment.camera.stop()
@@ -712,7 +715,7 @@ final class IslandModel: ObservableObject {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self,
                   self.mode == .expanded, !self.isPointerInside, !self.holdOpen,
-                  !self.isPinned, !self.isDropTargeted, !self.isMenuOpen else { return }
+                  !self.isPinned, !self.isDropTargeted, !self.isFileDragActive, !self.isMenuOpen else { return }
 
             // A pressed button usually means a drag out of the island is in progress.
             if NSEvent.pressedMouseButtons != 0 {
@@ -740,8 +743,38 @@ final class IslandModel: ObservableObject {
         }
     }
 
+    var isShelfShown: Bool { mode == .expanded && selectedTab == .shelf }
+
+    /// Files are on their way to the notch: open the shelf and show where to let go.
+    func fileDragChanged(_ active: Bool) {
+        if active {
+            guard acceptsFileDrop, !isTucked else { return }
+            if mode != .expanded {
+                open(.shelf)
+            } else if selectedTab != .shelf {
+                select(.shelf)
+            }
+            closeTask?.cancel()
+            isFileDragActive = true
+        } else if isFileDragActive {
+            isFileDragActive = false
+            // A drop schedules its own, longer wait.
+            if !isPointerInside && !isDropTargeted { scheduleClose(after: 1.0) }
+        }
+    }
+
+    func handleDroppedURLs(_ urls: [URL]) -> Bool {
+        guard acceptsFileDrop, !urls.isEmpty else { return false }
+        isFileDragActive = false
+        isDropTargeted = false
+        environment.shelf.add(urls)
+        if !isPointerInside && mode == .expanded { scheduleClose(after: 2.5) }
+        return true
+    }
+
     func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard acceptsFileDrop else { return false }
+        isFileDragActive = false
         let accepted = environment.shelf.accept(providers)
         // Stay open long enough to see the file land.
         if !isPointerInside && mode == .expanded { scheduleClose(after: 2.5) }

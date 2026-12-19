@@ -20,6 +20,19 @@ final class LyricsStore: ObservableObject {
     /// The song `state` belongs to.
     @Published private(set) var query: LyricsQuery?
 
+    /// Translations made this run, by song and language. Translating is quick, so they aren't saved.
+    @Published private(set) var translations: [String: [Int: String]] = [:]
+
+    func saveTranslation(_ lines: [Int: String], key: String) {
+        if translations.count >= 12, let oldest = translations.keys.first { translations[oldest] = nil }
+        translations[key] = lines
+    }
+
+    /// The language of the song on show, when its translation pack still has to be downloaded.
+    @Published var languageToDownload: String?
+    /// Goes up each time a pack finishes downloading.
+    @Published var downloadsFinished = 0
+
     private let cache = LyricsCache()
     /// Songs with no lyrics. Only remembered until Cutout quits, as someone may add them.
     private var missing: Set<LyricsQuery> = []

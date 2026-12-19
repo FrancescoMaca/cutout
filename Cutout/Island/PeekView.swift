@@ -249,7 +249,11 @@ struct PeekView: View {
                         control(settings.notchLyrics ? "quote.bubble.fill" : "quote.bubble",
                                 settings.notchLyrics ? "Hide lyrics" : "Show lyrics", size: 13,
                                 tint: settings.notchLyrics ? music.waveformColor : .white) {
-                            model.toggleNotchLyrics()
+                            if !lyrics.offersLyrics(timedOnly: true) {
+                                model.openFullLyrics()
+                            } else {
+                                model.toggleNotchLyrics()
+                            }
                         }
                     }
                     Spacer()

@@ -12,6 +12,7 @@ struct LyricsView: View {
     @ObservedObject private var model: IslandModel
     @ObservedObject private var music: MusicManager
     @ObservedObject private var store: LyricsStore
+    @ObservedObject private var settings: SettingsManager
     private let size: CGSize
 
     @State private var hasPinned = false
@@ -20,7 +21,32 @@ struct LyricsView: View {
         self.model = model
         self.music = music
         self.store = store
+        self.settings = model.environment.settings
         self.size = size
+    }
+
+    // MARK: Translation
+
+    /// The words as they are shown, one entry per line, which is what gets translated.
+    private var shownLines: [String] {
+        switch state {
+        case .found(.timed(let lines)):
+            return Lyrics.markingBreaks(lines, songLength: Double(query.duration)).map(\.text)
+        case .found(.plain(let lines)):
+            return lines
+        default:
+            return []
+        }
+    }
+
+    private var translationKey: String? {
+        guard LyricsTranslation.isAvailable, !settings.lyricsTranslation.isEmpty,
+              store.query == query, !shownLines.isEmpty else { return nil }
+        return "\(query.title)|\(query.artist)|\(query.duration)|\(settings.lyricsTranslation)"
+    }
+
+    private var translations: [Int: String] {
+        translationKey.flatMap { store.translations[$0] } ?? [:]
     }
 
     private var query: LyricsQuery {
@@ -67,6 +93,13 @@ struct LyricsView: View {
             model.setReadingPin(true)
         }
         .onDisappear { model.setReadingPin(false) }
+        .modifier(LyricsTranslationHost(
+            // Not again for a song that has been done.
+            key: translationKey.flatMap { store.translations[$0] == nil ? $0 : nil },
+            lines: shownLines, target: settings.lyricsTranslation, retry: store.downloadsFinished,
+            onDone: { key, lines in store.saveTranslation(lines, key: key) },
+            onNeedsDownload: { store.languageToDownload = $0 }
+        ))
     }
 
     private var header: some View {
@@ -87,6 +120,15 @@ struct LyricsView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
+            if let code = store.languageToDownload {
+                let name = Locale.current.localizedString(forLanguageCode: code) ?? code
+                PanelChip(title: "Download \(name) to translate", isSelected: true) {
+                    LyricsLanguageDownload.present(source: code, target: settings.lyricsTranslation) {
+                        store.languageToDownload = nil
+                        store.downloadsFinished += 1
+                    }
+                }
+            }
         }
     }
 
@@ -109,7 +151,7 @@ struct LyricsView: View {
         case .found(.timed(let lines)):
             let length = Double(query.duration)
             TimedLyricsView(music: music, lines: Lyrics.markingBreaks(lines, songLength: length),
-                            songLength: length)
+                            songLength: length, translations: translations)
                 // A new song starts from the top.
                 .id(store.query)
         case .found(.plain(let lines)):
@@ -129,9 +171,16 @@ struct LyricsView: View {
                 .frame(maxWidth: .infinity)
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 5) {
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                        Text(line.isEmpty ? " " : line)
-                            .font(.system(size: 16, weight: .semibold))
+                    ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(line.isEmpty ? " " : line)
+                                .font(.system(size: 16, weight: .semibold))
+                            if let translation = translations[index] {
+                                Text(translation)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.55))
+                            }
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -188,6 +237,7 @@ private struct TimedLyricsView: View {
     @ObservedObject private var music: MusicManager
     private let lines: [LyricLine]
     private let songLength: Double
+    private let translations: [Int: String]
 
     /// The line that is lit.
     @State private var current: Int?
@@ -219,10 +269,11 @@ private struct TimedLyricsView: View {
     private static let usualHeight: CGFloat = 25
     private static let frameInterval = 1.0 / 60
 
-    init(music: MusicManager, lines: [LyricLine], songLength: Double) {
+    init(music: MusicManager, lines: [LyricLine], songLength: Double, translations: [Int: String] = [:]) {
         self.music = music
         self.lines = lines
         self.songLength = songLength
+        self.translations = translations
     }
 
     var body: some View {
@@ -263,7 +314,7 @@ private struct TimedLyricsView: View {
     private func page(shift: CGFloat, fade: Double, clickable: Range<Int>) -> some View {
         Color.clear
             .overlay(alignment: .top) {
-                LyricColumn(lines: lines, songLength: songLength, music: music,
+                LyricColumn(lines: lines, translations: translations, songLength: songLength, music: music,
                             current: current, dimming: dimming, fade: fade,
                             clickable: clickable, spacing: Self.spacing,
                             onSelect: { select($0) },
@@ -389,6 +440,7 @@ private struct TimedLyricsView: View {
 /// All the lines, one under the other. It is compared before it is redrawn.
 private struct LyricColumn: View, Equatable {
     let lines: [LyricLine]
+    let translations: [Int: String]
     let songLength: Double
     let music: MusicManager
     let current: Int?
@@ -405,7 +457,7 @@ private struct LyricColumn: View, Equatable {
 
     nonisolated static func == (a: LyricColumn, b: LyricColumn) -> Bool {
         a.current == b.current && a.dimming == b.dimming && a.fade == b.fade
-            && a.clickable == b.clickable && a.spacing == b.spacing && a.lines == b.lines
+            && a.clickable == b.clickable && a.spacing == b.spacing && a.lines == b.lines && a.translations == b.translations
             && a.songLength == b.songLength
     }
 
@@ -413,7 +465,7 @@ private struct LyricColumn: View, Equatable {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(lines.indices, id: \.self) { index in
                 if !lines[index].text.isEmpty {
-                    LyricRow(text: lines[index].text, brightness: brightness(of: index),
+                    LyricRow(text: lines[index].text, translation: translations[index], brightness: brightness(of: index),
                              isClickable: clickable.contains(index),
                              onSelect: { onSelect(index) },
                              onHeight: { onHeight(index, $0) })
@@ -459,20 +511,29 @@ private struct LyricColumn: View, Equatable {
 /// One line of words. Only the lines lighting up or dimming are redrawn.
 private struct LyricRow: View, Equatable {
     let text: String
+    let translation: String?
     let brightness: Double
     let isClickable: Bool
     let onSelect: () -> Void
     let onHeight: (CGFloat) -> Void
 
     nonisolated static func == (a: LyricRow, b: LyricRow) -> Bool {
-        a.text == b.text && a.brightness == b.brightness && a.isClickable == b.isClickable
+        a.text == b.text && a.translation == b.translation && a.brightness == b.brightness && a.isClickable == b.isClickable
     }
 
     var body: some View {
         Button(action: onSelect) {
-            Text(text)
-                .font(.system(size: 21, weight: .bold))
-                .foregroundStyle(.white.opacity(brightness))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(text)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(.white.opacity(brightness))
+                if let translation {
+                    // Smaller and softer than the line it belongs to, as in Music.
+                    Text(translation)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white.opacity(brightness * 0.8))
+                }
+            }
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -37,3 +37,9 @@ https://github.com/ejbills/mediaremote-adapter, pulled in as a Swift package. Xc
 ## Open-Meteo
 
 Weather and city search come from https://open-meteo.com. Their data requires attribution, which the Weather tab shows.
+
+## libwebp
+
+https://chromium.googlesource.com/webm/libwebp
+
+Cutout writes WebP files with a small library (WebP/cutout_webp.c) built against the static libwebp when the app is built. libwebp is BSD-3-Clause, Copyright (c) 2010, Google Inc. All rights reserved.

@@ -16,6 +16,7 @@ struct IslandView: View {
     @ObservedObject var calls: CallMonitor
     @ObservedObject var discord: DiscordManager
     @ObservedObject var lyrics: NotchLyrics
+    @ObservedObject var fileJobs: FileJobCenter
 
     private var showsMusic: Bool { settings.showMusic && music.hasNowPlayingContent }
 
@@ -77,7 +78,10 @@ struct IslandView: View {
             isReadingPrompt: prompter.isReading && prompter.hasText,
             isTucked: model.isTucked,
             hasHardwareNotch: model.hasHardwareNotch,
-            notchOverhang: model.notchOverhang
+            notchOverhang: model.notchOverhang,
+            shelfRowsSetting: settings.shelfRows,
+            hasJobStrip: fileJobs.visible != nil,
+            hasShelfReport: fileJobs.report != nil
         )
     }
 
@@ -165,6 +169,7 @@ struct IslandView: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: radius))
             .overlay { gestureLayer(size: size) }
+            .overlay(alignment: .bottom) { stripsLayer(layout) }
             .shadow(color: .black.opacity(model.isTucked ? 0 : 0.12), radius: 12)
             .scaleEffect(layout.hoverScale, anchor: .top)
             .onHover { model.handleHover($0) }
@@ -245,7 +250,7 @@ struct IslandView: View {
     private var castsShadow: Bool {
         switch model.mode {
         case .expanded, .peek, .charging, .notification, .clipboardNotSaved: return true
-        case .closed: return lyrics.showsStrip && showsMusic
+        case .closed: return (lyrics.showsStrip && showsMusic) || fileJobs.visible != nil
         default: return false
         }
     }
@@ -282,6 +287,17 @@ struct IslandView: View {
             ScrollSwipeCatcher { model.handleScroll($0) }
                 .frame(height: model.closedHeight)
             .frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    /// A file tool's bar, under the closed island and the hover preview. It sits over the click
+    /// handling, as it has buttons of its own.
+    @ViewBuilder
+    private func stripsLayer(_ layout: IslandLayout) -> some View {
+        if (model.mode == .closed || model.mode == .peek) && !model.isTucked && layout.stripsHeight > 0 {
+            JobStripView(jobs: fileJobs, onOpenShelf: { model.open(.shelf) })
+                .frame(width: layout.size.width, height: layout.stripsHeight)
+                .transition(.opacity)
         }
     }
 
@@ -370,7 +386,8 @@ struct IslandView: View {
             EmptyView()
         case .peek:
             // It slides its own content in, so that what stays beside the notch holds still.
-            PeekView(model: model, size: layout.size, content: layout.peekContent)
+            PeekView(model: model, size: layout.peekContentSize, content: layout.peekContent)
+                .frame(width: layout.size.width, height: layout.size.height, alignment: .top)
                 .transition(.opacity)
         case .musicPreview:
             PreviewMusicView(

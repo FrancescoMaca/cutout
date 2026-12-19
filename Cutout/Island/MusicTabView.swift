@@ -97,7 +97,15 @@ struct MusicTabView: View {
             onTogglePlay: { model.togglePlay() },
             onNext: { music.nextTrack() },
             onOpenSourceApp: { model.openPlayerApp() },
-            onToggleLyrics: { model.toggleNotchLyrics() },
+            onToggleLyrics: {
+                // Words without timings have no two-line strip to switch on, so the button
+                // opens the whole text instead.
+                if lyrics.offersLyrics(), !lyrics.offersLyrics(timedOnly: true) {
+                    model.openFullLyrics()
+                } else {
+                    model.toggleNotchLyrics()
+                }
+            },
             onShowAllLyrics: { model.openFullLyrics() },
             onOpenAutomationSettings: { openAutomationSettings() }
         )

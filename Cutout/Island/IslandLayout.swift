@@ -100,8 +100,15 @@ struct IslandLayout {
     let isTucked: Bool
     let hasHardwareNotch: Bool
     let notchOverhang: CGFloat
+    /// How many rows of files the Shelf page shows, from the settings.
+    let shelfRowsSetting: Int
+    /// A file tool at work, or done, which gets a bar of its own.
+    let hasJobStrip: Bool
+    /// A result being read on the Shelf page, which needs more room.
+    let hasShelfReport: Bool
 
     private static let lyricsSize = CGSize(width: 520, height: 358)
+
     static let timerRowHeight: CGFloat = 46
     static let timerRowSpacing: CGFloat = 6
 
@@ -131,12 +138,22 @@ struct IslandLayout {
     }
 
     var usesIdleNotch: Bool {
-        !isTucked && mode == .closed && idle.activities.isEmpty && !idle.hasItems && !idle.showsKeepAwake
+        !isTucked && mode == .closed && idle.activities.isEmpty && !idle.hasItems && !idle.showsKeepAwake && !hasStrips
     }
 
     var hasLyricsStrip: Bool {
         showsLyricsStrip && mode == .closed && !isTucked
     }
+
+    /// The bar of a file tool at work, under the closed island and the hover preview.
+    var stripsHeight: CGFloat {
+        hasJobStrip ? ShelfMetrics.jobHeight : 0
+    }
+
+    var hasStrips: Bool { stripsHeight > 0 }
+
+    /// Only these two show the bar here. The open island puts it above its page.
+    private var showsStrips: Bool { (mode == .closed || mode == .peek) && !isTucked && hasStrips }
 
     /// Width of the closed island's content. Chosen items, or activities sharing the island,
     /// widen it until they clear the notch. Lyrics need room to be read.
@@ -146,6 +163,7 @@ struct IslandLayout {
             // 12 points at the outer edge and 6 next to the notch, on both sides.
             width = max(baseWidth, idleWidth + 2 * (idle.sideWidth + 18))
         }
+        if hasStrips { width = max(width, ShelfMetrics.stripWidth) }
         return showsLyricsStrip ? max(width, Self.lyricsStripWidth) : width
     }
 
@@ -153,7 +171,8 @@ struct IslandLayout {
         if usesIdleNotch {
             return CGSize(width: idleWidth + (isHovered ? 8 : 0), height: closedHeight)
         }
-        return CGSize(width: compactWidth, height: closedHeight + (hasLyricsStrip ? Self.lyricsStripHeight : 0))
+        return CGSize(width: compactWidth,
+                      height: closedHeight + (hasLyricsStrip ? Self.lyricsStripHeight : 0) + (showsStrips ? stripsHeight : 0))
     }
 
     var previewSize: CGSize {
@@ -172,7 +191,9 @@ struct IslandLayout {
                 : 190
             return CGSize(width: 480, height: height)
         case .timer: return CGSize(width: 480, height: Self.timerHeight(rows: timerCount))
-        case .shelf: return CGSize(width: 520, height: 188)
+        case .shelf:
+            let files = 52 + ShelfMetrics.pageFilesHeight(rows: shelfRowsSetting)
+            return CGSize(width: 520, height: hasShelfReport ? 330 : max(188, files))
         case .clipboard, .passwords: return CGSize(width: 560, height: 316)
         case .prompter: return isReadingPrompt ? Self.prompterReadingSize : CGSize(width: 540, height: 270)
         case .settings: return CGSize(width: 500, height: 252)
@@ -214,21 +235,34 @@ struct IslandLayout {
         // the pointer.
         let cornersWidth = peekCornersWidth
 
+        var size: CGSize
         switch peekContent {
         case .music:
             let height = closedHeight + 102 + (hasLyricsLines ? Self.lyricsStripHeight : 0)
-            return CGSize(width: max(musicWidth, cornersWidth), height: height)
+            size = CGSize(width: max(musicWidth, cornersWidth), height: height)
         case .timer:
             let height = closedHeight + 12 + Self.peekTimerListHeight(count: activeTimerCount)
-            return CGSize(width: max(340, cornersWidth), height: height)
+            size = CGSize(width: max(340, cornersWidth), height: height)
         case .call:
-            guard discordCard != .none else {
-                return CGSize(width: max(340, cornersWidth), height: closedHeight + 70)
+            if discordCard != .none {
+                size = CGSize(width: max(DiscordCardMetrics.width, cornersWidth),
+                              height: closedHeight + DiscordCardMetrics.height(discordCard))
+            } else {
+                size = CGSize(width: max(340, cornersWidth), height: closedHeight + 70)
             }
-            return CGSize(width: max(DiscordCardMetrics.width, cornersWidth),
-                          height: closedHeight + DiscordCardMetrics.height(discordCard))
-        case .status: return CGSize(width: 340, height: closedHeight + 62)
+        case .status: size = CGSize(width: 340, height: closedHeight + 62)
         }
+        // A job's bar stays under whatever the preview shows.
+        if showsStrips {
+            size.height += stripsHeight
+            size.width = max(size.width, ShelfMetrics.stripWidth)
+        }
+        return size
+    }
+
+    /// The hover preview without the files and job bar under it.
+    var peekContentSize: CGSize {
+        CGSize(width: size.width, height: size.height - (showsStrips ? stripsHeight : 0))
     }
 
     /// Inside the real notch, ears included, where nothing drawn can be seen.
@@ -257,6 +291,7 @@ struct IslandLayout {
             return CGSize(
                 width: expandedContentSize.width,
                 height: closedHeight + Self.tabBarHeight + expandedContentSize.height
+                    + (hasJobStrip && !isTucked ? ShelfMetrics.jobHeight : 0)
             )
         case .peek:
             return peekSize
@@ -283,7 +318,7 @@ struct IslandLayout {
 
     var cornerRadius: CGFloat {
         if isTucked { return 8 }
-        if hasLyricsStrip { return 20 }
+        if hasLyricsStrip || (mode == .closed && showsStrips) { return 20 }
         // The empty island over a real notch keeps to the notch's own tight corners. Anything
         // that can be seen gets a rounder curve.
         if usesIdleNotch && hasHardwareNotch { return 8 }

@@ -6,32 +6,86 @@ import UniformTypeIdentifiers
 struct ShelfTabView: View {
     @ObservedObject var shelf: ShelfManager
     @ObservedObject var model: IslandModel
+    @ObservedObject var jobs: FileJobCenter
+    @ObservedObject var settings: SettingsManager
 
     @State private var airDropTargeted = false
+    @State private var keyMonitor: Any?
 
     init(shelf: ShelfManager, model: IslandModel) {
         self.shelf = shelf
         self.model = model
+        self.jobs = model.environment.fileJobs
+        self.settings = model.environment.settings
     }
 
     var body: some View {
         VStack(spacing: 8) {
-            files
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .panelCard()
-                .overlay {
-                    if model.isDropTargeted {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.accentColor, lineWidth: 1.5)
-                    }
+            Group {
+                if let report = jobs.report {
+                    FileReportView(report: report, jobs: jobs)
+                } else {
+                    files
                 }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .panelCard()
+            .overlay {
+                let showing = model.isFileDragActive || model.isDropTargeted
+                dropZone
+                    .opacity(showing ? 1 : 0)
+                    .animation(.easeOut(duration: 0.15), value: showing)
+            }
 
             actions
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 12)
-        .onAppear { shelf.prune() }
+        .onAppear { shelf.prune(); startKeys() }
+        .onDisappear { stopKeys() }
+    }
+
+    /// The dashed area files are let go in. It covers the files while a drag is under way.
+    private var dropZone: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(.black.opacity(shelf.items.isEmpty ? 0 : 0.55))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(model.isDropTargeted ? 1 : 0.7),
+                              style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                .padding(6)
+            VStack(spacing: 6) {
+                Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 26))
+                Text(model.isDropTargeted ? "Let go to add" : "Drop files here")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundStyle(model.isDropTargeted ? Color.accentColor : .white.opacity(0.85))
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// ⌘A, ⌘C, ⌘V, Esc and ⌫ while the shelf is open.
+    private func startKeys() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [shelf] event in
+            guard event.window is NotchPanel else { return event }
+            let command = event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+            switch (event.charactersIgnoringModifiers?.lowercased(), event.keyCode) {
+            case ("a", _) where command: shelf.selectAll()
+            case ("c", _) where command: shelf.copySelection()
+            case ("v", _) where command: shelf.pasteFiles()
+            case (_, 53) where !shelf.selection.isEmpty: shelf.clearSelection()
+            case (_, 51) where !shelf.selection.isEmpty, (_, 117) where !shelf.selection.isEmpty: shelf.removeSelected()
+            default: return event
+            }
+            return nil
+        }
+    }
+
+    private func stopKeys() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
     }
 
     @ViewBuilder
@@ -39,17 +93,13 @@ struct ShelfTabView: View {
         if shelf.items.isEmpty {
             PanelEmptyState(symbolName: "tray", title: "Your shelf is empty",
                             detail: "Drag files onto the notch to keep them here for later.")
+                .opacity(model.isFileDragActive || model.isDropTargeted ? 0 : 1)
+                .animation(nil, value: model.isFileDragActive || model.isDropTargeted)
         } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(shelf.items) { item in
-                        ShelfFileView(item: item, shelf: shelf)
-                    }
-                }
-                .padding(.horizontal, 8)
+            ShelfGrid(shelf: shelf, actions: FileActions(jobs: jobs, shelf: shelf),
+                      rows: settings.shelfRows)
                 .frame(maxHeight: .infinity)
-            }
-            .panelScrollClip()
+                .panelScrollClip()
         }
     }
 
@@ -61,6 +111,28 @@ struct ShelfTabView: View {
             }
 
             Spacer()
+
+            if let notice = shelf.notice {
+                Text(notice).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+            }
+
+            if !shelf.selection.isEmpty {
+                Menu {
+                    FileActionsMenu(urls: shelf.selectedURLs,
+                                    actions: FileActions(jobs: jobs, shelf: shelf), shelf: shelf)
+                    Divider()
+                    Button("Clear selection") { shelf.clearSelection() }
+                } label: {
+                    Text("\(shelf.selection.count) selected")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .frame(height: 26)
+                        .background(Color.accentColor.opacity(0.85), in: Capsule())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
 
             if !shelf.items.isEmpty {
                 PanelChip(title: "Clear", isSelected: false) { shelf.clear() }
@@ -101,51 +173,5 @@ private final class AirDropBatch {
             }
         }
         return accepted
-    }
-}
-
-private struct ShelfFileView: View {
-    let item: ShelfItem
-    let shelf: ShelfManager
-    @State private var isHovered = false
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
-                .resizable()
-                .frame(width: 44, height: 44)
-            Text(item.name)
-                .font(.system(size: 10, weight: .medium))
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .multilineTextAlignment(.center)
-                .frame(height: 26, alignment: .top)
-        }
-        .frame(width: 76)
-        .padding(.vertical, 6)
-        .background(.white.opacity(isHovered ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(alignment: .topTrailing) {
-            if isHovered {
-                Button { shelf.remove(item) } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                .buttonStyle(.plain)
-                .help("Remove from shelf (keeps the file)")
-            }
-        }
-        .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
-        .onTapGesture(count: 2) { shelf.open(item) }
-        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
-        .contextMenu {
-            Button("Open") { shelf.open(item) }
-            Button("Show in Finder") { shelf.reveal(item) }
-            Button("AirDrop") { shelf.airDrop([item.url]) }
-            Divider()
-            Button("Remove from shelf") { shelf.remove(item) }
-        }
-        .help("\(item.name). Double-click to open, drag to move it into an app.")
     }
 }

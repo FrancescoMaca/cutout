@@ -25,6 +25,15 @@ struct MusicSettingsPage: View {
                                range: 1...5, step: 0.5,
                                text: String(format: "%.1f s", settings.musicPreviewDuration))
                 SettingsToggle(.spotifyShuffle, isOn: $settings.enableSpotifyAppleScriptControl)
+                if LyricsTranslation.isAvailable {
+                    SettingsPicker(.lyricsTranslation, selection: $settings.lyricsTranslation) {
+                        Text("Off").tag("")
+                        Divider()
+                        ForEach(LyricsTranslation.languages, id: \.code) { language in
+                            Text(language.name).tag(language.code)
+                        }
+                    }
+                }
             }
 
             SettingsSection("Battery") {

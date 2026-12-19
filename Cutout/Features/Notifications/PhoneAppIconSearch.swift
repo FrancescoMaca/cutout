@@ -81,7 +81,7 @@ nonisolated enum PhoneAppIconSearch {
     }
 
     private static func simplified(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        NotificationDevice.clean(text).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
