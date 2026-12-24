@@ -13,11 +13,11 @@ enum VaultStyle {
 /// details, and pops out into sidebar, list and details with room to edit.
 struct PasswordsTabView: View {
     @ObservedObject var manager: VaultManager
-    @ObservedObject var model: IslandModel
+    @ObservedObject var page: VaultPageState
 
-    init(manager: VaultManager, model: IslandModel) {
+    init(manager: VaultManager, page: VaultPageState) {
         self.manager = manager
-        self.model = model
+        self.page = page
     }
 
     var body: some View {
@@ -30,7 +30,7 @@ struct PasswordsTabView: View {
             case .locked:
                 VaultLockedGate(manager: manager)
             case .unlocked:
-                VaultBrowserPane(manager: manager, model: model)
+                VaultBrowserPane(manager: manager, layout: page)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -40,8 +40,8 @@ struct PasswordsTabView: View {
         .padding(.bottom, 14)
         .onChange(of: manager.phase, initial: true) { _, phase in
             switch phase {
-            case .noVault: model.setVaultPoppedOut(true)
-            case .locked: model.setVaultPoppedOut(false)
+            case .noVault: page.setPoppedOut(true)
+            case .locked: page.setPoppedOut(false)
             case .unlocked: break
             }
         }

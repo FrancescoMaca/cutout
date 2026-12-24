@@ -39,7 +39,6 @@ final class AppEnvironment {
     let notifications = NotificationMirror()
     let calls = CallMonitor()
     let discord = DiscordManager()
-    lazy var vault = VaultManager(settings: settings)
     lazy var testing = TestingCenter(environment: self)
     let addons = AddonManager()
 
@@ -47,16 +46,6 @@ final class AppEnvironment {
     /// The island, set once it exists.
     weak var island: IslandModel?
     private var cancellables = Set<AnyCancellable>()
-
-    /// Opens the island on the Passwords page.
-    func openVault() {
-        guard let island else { return }
-        vault.refresh()
-        vault.noteActivity()
-        island.open(.passwords)
-        island.holdOpen = true
-        island.setVaultPoppedOut(vault.phase == .noVault)
-    }
 
     func openSettings(highlighting setting: SettingID? = nil) {
         settingsWindow.show(highlighting: setting)
@@ -89,7 +78,6 @@ final class AppEnvironment {
         appAudio.start()
         projects.start()
         settings.addPrompterToSavedMenu()
-        settings.addPasswordsToSavedMenu()
         settings.$enableScreenshots
             .removeDuplicates()
             .sink { [weak self] enabled in
@@ -192,8 +180,6 @@ final class AppEnvironment {
     }
 
     func stopFeatures() {
-        // Locking also takes a copied password off the clipboard.
-        vault.lock()
         cancellables.removeAll()
         screenshots.stop()
         projects.stop()

@@ -25,6 +25,8 @@ final class AddonHostContext {
     var pinnedSpace: () -> PinnedSpace? = { nil }
     var island: () -> IslandModel? = { nil }
     var openSettings: (String) -> Void = { _ in }
+    /// The name of an add-on's island page, if it has one.
+    var tabKey: (String) -> String? = { _ in nil }
 }
 
 /// What Cutout offers an add-on. Each add-on has its own.
@@ -50,6 +52,17 @@ final class AddonHost: NSObject, CutoutAddonHost {
     func showToast(_ id: String) { context.island()?.presentToast(.addonToast("\(addonID)/\(id)")) }
 
     func openSettings() { context.openSettings(addonID) }
+
+    func openIslandPage() {
+        guard let key = context.tabKey(addonID), let tab = IslandTab(rawValue: key) else { return }
+        context.island()?.open(tab)
+    }
+
+    func setIslandPageSize(width: Double, height: Double) {
+        context.island()?.setAddonPageSize(CGSize(width: width, height: height))
+    }
+
+    func resetIslandPageSize() { context.island()?.setAddonPageSize(nil) }
 }
 
 @MainActor
@@ -115,6 +128,12 @@ final class AddonManager: ObservableObject {
 
     let context = AddonHostContext()
 
+    init() {
+        context.tabKey = { [weak self] id in
+            self?.contributions.first { $0.addonID == id && $0.slot == AddonContribution.tab }?.key
+        }
+    }
+
     @Published private(set) var installed: [Installed] = []
     /// What the installed add-ons add to the island.
     @Published private(set) var contributions: [Contribution] = []
@@ -166,6 +185,11 @@ final class AddonManager: ObservableObject {
         running[id]?.addon.perform(action: action)
         // What the add-on shows in menus and switches may have changed with it.
         objectWillChange.send()
+    }
+
+    /// The island closed or left a page, so the sizes add-ons asked for are void. Tells those that had asked.
+    func islandPageDidReset() {
+        for entry in running.values { entry.addon.islandPageDidReset?() }
     }
 
     /// The contributions to a slot, in the order the add-ons were loaded.

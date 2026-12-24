@@ -14,7 +14,7 @@ mkdir -p build
 
 # The password vault's tests. Nothing gets built if any of them fails.
 if ! xcrun swiftc -O -target "$(uname -m)-apple-macos14.6" -o build/vault-tests \
-        Cutout/Features/Passwords/Core/*.swift Tests/VaultTests/main.swift > build/tests.log 2>&1; then
+        Addons/Passwords/Core/*.swift Tests/VaultTests/main.swift > build/tests.log 2>&1; then
     cat build/tests.log
     echo "Building the vault tests failed. Full log: build/tests.log"
     exit 1

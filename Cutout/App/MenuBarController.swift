@@ -7,7 +7,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     /// The lines add-ons put in the menu, between the separators after Lock.
     private var addonItems: [NSMenuItem] = []
-    private let lockItem = NSMenuItem(title: "Lock Password Vault", action: nil, keyEquivalent: "")
 
     init(environment: AppEnvironment, model: IslandModel) {
         self.environment = environment
@@ -25,11 +24,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(makeItem("Open Cutout", #selector(openIsland), key: ""))
         menu.addItem(makeItem("Settings…", #selector(openSettings), key: ","))
         menu.addItem(.separator())
-        menu.addItem(makeItem("Passwords…", #selector(openPasswords), key: ""))
-        lockItem.target = self
-        lockItem.action = #selector(lockVault)
-        menu.addItem(lockItem)
-        menu.addItem(.separator())
         menu.addItem(makeItem("Quit Cutout", #selector(quit), key: "q"))
 
         item.menu = menu
@@ -43,7 +37,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        lockItem.isHidden = environment.vault.phase != .unlocked
         updateAddonItems(in: menu)
     }
 
@@ -87,14 +80,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func openSettings() {
         environment.openSettings()
-    }
-
-    @objc private func openPasswords() {
-        environment.openVault()
-    }
-
-    @objc private func lockVault() {
-        environment.vault.lock()
     }
 
     @objc private func quit() {

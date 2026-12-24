@@ -17,6 +17,7 @@ final class AddonSettingsStore: ObservableObject {
     private let defaults: [String: Any]
     private var state: [String: Any] = [:]
     private var observer: AnyCancellable?
+    private var poll: AnyCancellable?
 
     init(addons: AddonManager, id: String, schema: [[String: Any]]) {
         self.addons = addons
@@ -32,6 +33,17 @@ final class AddonSettingsStore: ObservableObject {
         observer = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.changed() }
+        // Some of what a page says changes by itself, such as whether a vault is locked.
+        poll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in self?.refreshState() }
+    }
+
+    /// Replaces {name} in a text with that value of the add-on's state.
+    func text(_ text: String) -> String {
+        guard text.contains("{") else { return text }
+        var result = text
+        for (key, value) in state { result = result.replacingOccurrences(of: "{\(key)}", with: "\(value)") }
+        return result
     }
 
     /// A setting changed, or a button was pressed. The add-on may need a moment to catch up, so it is asked twice.
@@ -41,7 +53,10 @@ final class AddonSettingsStore: ObservableObject {
     }
 
     private func refreshState() {
-        state = addons.settingsState(for: id)
+        let fresh = addons.settingsState(for: id)
+        // Redrawing every second for nothing would also reset a menu that is open.
+        guard NSDictionary(dictionary: fresh) != NSDictionary(dictionary: state) else { return }
+        state = fresh
         objectWillChange.send()
     }
 
@@ -112,7 +127,7 @@ struct AddonSettingsPage: View {
 
     private func sectionView(_ section: [String: Any]) -> some View {
         let items = ((section["items"] as? [[String: Any]]) ?? []).filter { store.holds($0["visibleWhen"]) }
-        let footers = (section["footer"] as? [String]) ?? []
+        let footers = (section["footer"] as? [Any]) ?? []
         return SettingsSection(section["title"] as? String) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 itemView(item)
@@ -121,7 +136,13 @@ struct AddonSettingsPage: View {
         } footer: {
             if !footers.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
-                    ForEach(footers, id: \.self) { SettingsFooter($0) }
+                    ForEach(Array(footers.enumerated()), id: \.offset) { _, footer in
+                        if let text = footer as? String {
+                            SettingsFooter(text)
+                        } else if let about = footer as? [String: Any], let title = about["about"] as? String {
+                            SettingsAboutLink(title, points: (about["points"] as? [String]) ?? [])
+                        }
+                    }
                 }
             }
         }
@@ -130,8 +151,8 @@ struct AddonSettingsPage: View {
 
     @ViewBuilder
     private func itemView(_ item: [String: Any]) -> some View {
-        let title = item["title"] as? String ?? ""
-        let detail = item["detail"] as? String
+        let title = store.text(item["title"] as? String ?? "")
+        let detail = (item["detail"] as? String).map(store.text)
         let key = item["key"] as? String ?? ""
 
         switch item["type"] as? String {
@@ -199,15 +220,53 @@ struct AddonSettingsPage: View {
             }
         case "button":
             SettingsRow(title, detail: detail) {
-                Button(item["label"] as? String ?? title) {
-                    addons.perform(item["action"] as? String ?? "", on: addon.id)
-                    store.changed()
+                AddonActionButton(spec: item, addons: addons, addonID: addon.id, store: store)
+            }
+        case "info":
+            SettingsRow(title, detail: detail, symbol: item["symbol"] as? String) {
+                HStack(spacing: 8) {
+                    ForEach(Array(((item["buttons"] as? [[String: Any]]) ?? []).enumerated()), id: \.offset) { _, spec in
+                        if store.holds(spec["visibleWhen"]) {
+                            AddonActionButton(spec: spec, addons: addons, addonID: addon.id, store: store)
+                        }
+                    }
                 }
             }
         case "notice":
-            SettingsNoticeRow(message: item["text"] as? String ?? "")
+            SettingsNoticeRow(message: store.text(item["text"] as? String ?? ""),
+                              isError: item["isError"] as? Bool ?? false)
         default:
             EmptyView()
+        }
+    }
+}
+
+/// A button an add-on's page names an action for. With a confirm label it has to be pressed twice.
+private struct AddonActionButton: View {
+    let spec: [String: Any]
+    let addons: AddonManager
+    let addonID: String
+    let store: AddonSettingsStore
+    @State private var armed = false
+
+    var body: some View {
+        let label = spec["label"] as? String ?? ""
+        let confirm = spec["confirmLabel"] as? String
+        let destructive = spec["destructive"] as? Bool ?? false
+
+        Button(armed ? (confirm ?? label) : label, role: destructive ? .destructive : nil) {
+            if let confirm, !armed {
+                armed = true
+                Task {
+                    try? await Task.sleep(for: .seconds(4))
+                    armed = false
+                }
+                _ = confirm
+                return
+            }
+            armed = false
+            addons.perform(spec["action"] as? String ?? "", on: addonID)
+            store.changed()
         }
     }
 }

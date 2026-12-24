@@ -28,7 +28,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case notifications
     case features
     case defaultApps
-    case passwords
     case weather
     case agents
     case projects
@@ -42,7 +41,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     static let groups: [SettingsCategoryGroup] = [
         SettingsCategoryGroup(title: "Island", categories: [.general, .customization, .idle]),
         SettingsCategoryGroup(title: "Activity", categories: [.music, .animations, .calls, .notifications]),
-        SettingsCategoryGroup(title: "Tools", categories: [.features, .defaultApps, .passwords, .weather, .agents, .addons]),
+        SettingsCategoryGroup(title: "Tools", categories: [.features, .defaultApps, .weather, .agents, .addons]),
         SettingsCategoryGroup(title: "Developer", categories: [.projects, .testing])
     ]
 
@@ -59,7 +58,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: return "Notifications"
         case .features: return "Features"
         case .defaultApps: return "Default Apps"
-        case .passwords: return "Passwords"
         case .weather: return "Weather"
         case .agents: return "Agents"
         case .projects: return "Projects"
@@ -81,7 +79,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: return .red
         case .features: return .blue
         case .defaultApps: return Color(red: 0.93, green: 0.45, blue: 0.2)
-        case .passwords: return .teal
         case .weather: return .cyan
         case .agents: return Color(white: 0.24)
         case .projects: return .mint
@@ -102,7 +99,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: return "bell.badge.fill"
         case .features: return "square.grid.2x2.fill"
         case .defaultApps: return "doc.badge.gearshape.fill"
-        case .passwords: return "key.fill"
         case .weather: return "cloud.sun.fill"
         case .agents: return "terminal.fill"
         case .projects: return "externaldrive.fill.badge.checkmark"
@@ -126,7 +122,6 @@ enum SettingID: String, CaseIterable, Identifiable {
     case screenshotDetection, screenshotFolder, clipboardScreenshots, clipboardScreenshotLifetime
     case shelfRows
     case tabWeather, tabSystem, tabBluetooth, tabActions
-    case vaultAutoLock, vaultKeyRemoval, vaultClipboard, passwordsInIsland
     case location, units
     case claudeHook, codexHook, cursorHook, approvalSound, completionSound, completionDuration
     case autoOffloadProjects, projectOffloadDays, restoreProjectsOnOpen, groupColor, projectColor
@@ -154,8 +149,6 @@ enum SettingID: String, CaseIterable, Identifiable {
              .clipboardScreenshots, .clipboardScreenshotLifetime,
              .shelfRows, .tabWeather, .tabSystem, .tabBluetooth, .tabActions:
             return .features
-        case .vaultAutoLock, .vaultKeyRemoval, .vaultClipboard, .passwordsInIsland:
-            return .passwords
         case .location, .units:
             return .weather
         case .claudeHook, .codexHook, .cursorHook, .approvalSound, .completionSound, .completionDuration:
@@ -224,10 +217,6 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .tabSystem: return "System Monitor"
         case .tabBluetooth: return "Bluetooth Devices"
         case .tabActions: return "Quick Actions"
-        case .vaultAutoLock: return "Lock When Unused"
-        case .vaultKeyRemoval: return "Lock When YubiKey Is Removed"
-        case .vaultClipboard: return "Clear Copied Passwords After"
-        case .passwordsInIsland: return "Show Passwords in the Island"
         case .location: return "Location"
         case .units: return "Units"
         case .claudeHook: return "Claude Code"
@@ -250,7 +239,6 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .audioVisualizer: return "Audio is never saved."
         case .shelfRows: return "Files on the shelf stay under the island, scrolling sideways. This is how many rows of them show."
         case .lyricsTranslation: return "Shown in smaller type under each line, translated on your Mac. Songs already in that language are left alone."
-        case .passwordsInIsland: return "Turning this off also locks the vault."
         case .replacePopups: return "Cutout handles the volume and brightness keys itself, so macOS has no pop-up to show. Needs Accessibility."
         case .autoOffloadProjects: return "Removes folders such as node_modules that a command can bring back. Your own files are never touched."
         case .restoreProjectsOnOpen: return "Runs the install command when a project opens in VS Code, Xcode or a terminal."
@@ -297,10 +285,6 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .tabWeather, .tabSystem, .tabBluetooth, .tabActions: return "island tabs pages"
         case .autoOffloadProjects, .projectOffloadDays, .restoreProjectsOnOpen, .groupColor, .projectColor:
             return "development project node_modules offload free space disk dependencies install restore cleanup"
-        case .vaultAutoLock: return "password vault auto-lock timeout security"
-        case .vaultKeyRemoval: return "password vault unplug security key"
-        case .vaultClipboard: return "password vault copy paste security"
-        case .passwordsInIsland: return "password vault login secure note yubikey"
         case .location: return "city search weather"
         case .units: return "temperature fahrenheit celsius wind"
         case .claudeHook, .codexHook, .cursorHook: return "hooks install integration agent config"

@@ -76,7 +76,7 @@ struct IslandView: View {
             peekContent: model.peekContent,
             discordCard: discord.cardSize(for: calls.call),
             isReadingPrompt: prompter.isReading && prompter.hasText,
-            vaultPoppedOut: model.vaultPoppedOut,
+            addonPageSize: model.addonPageSize,
             isTucked: model.isTucked,
             hasHardwareNotch: model.hasHardwareNotch,
             notchOverhang: model.notchOverhang,

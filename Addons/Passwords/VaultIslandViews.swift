@@ -40,7 +40,7 @@ private enum VaultPage {
 /// The unlocked vault. Everything here is thrown away on locking, so nothing stays revealed or half-typed.
 struct VaultBrowserPane: View {
     @ObservedObject var manager: VaultManager
-    @ObservedObject var model: IslandModel
+    @ObservedObject var layout: VaultPageState
     @State private var query = ""
     @State private var filter = VaultFilter.all
     @State private var selection: VaultItem.ID?
@@ -50,7 +50,7 @@ struct VaultBrowserPane: View {
     @State private var notice: (text: String, isError: Bool)?
     @FocusState private var searchFocused: Bool
 
-    private var popped: Bool { model.vaultPoppedOut }
+    private var popped: Bool { layout.poppedOut }
 
     private var results: [VaultItem] {
         manager.items.filter { filter.includes($0) && $0.matches(query) }
@@ -79,10 +79,10 @@ struct VaultBrowserPane: View {
             .frame(maxHeight: .infinity)
         }
         .onChange(of: searchFocused) { _, focused in
-            if focused { model.holdOpen = true }
+            if focused { layout.host.holdIslandOpen() }
         }
         .onChange(of: query) { _, _ in manager.noteActivity() }
-        .onDisappear { model.holdOpen = false }
+        .onDisappear { layout.host.releaseIslandHold() }
     }
 
     // MARK: Top bar
@@ -127,7 +127,7 @@ struct VaultBrowserPane: View {
 
             barButton(popped ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                       popped ? "Fold back into the island" : "Pop out") {
-                model.setVaultPoppedOut(!popped)
+                layout.setPoppedOut(!popped)
             }
             barButton("lock.fill", "Lock") { manager.lock() }
         }
@@ -324,7 +324,7 @@ struct VaultBrowserPane: View {
 
     private func startEditing(_ item: VaultItem) {
         page = .item
-        model.setVaultPoppedOut(true)
+        layout.setPoppedOut(true)
         draft = item
     }
 

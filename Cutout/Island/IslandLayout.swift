@@ -97,8 +97,8 @@ struct IslandLayout {
     /// Whether the call is a Discord channel with controls, which need more room.
     let discordCard: DiscordCardSize
     let isReadingPrompt: Bool
-    /// The Passwords page opened out into its full layout.
-    let vaultPoppedOut: Bool
+    /// The size an add-on's page asked for in place of its usual one.
+    let addonPageSize: CGSize?
     let isTucked: Bool
     let hasHardwareNotch: Bool
     let notchOverhang: CGFloat
@@ -196,7 +196,6 @@ struct IslandLayout {
         case .shelf:
             let files = 52 + ShelfMetrics.pageFilesHeight(rows: shelfRowsSetting)
             return CGSize(width: 520, height: hasShelfReport ? 330 : max(188, files))
-        case .passwords: return vaultPoppedOut ? CGSize(width: 720, height: 346) : CGSize(width: 560, height: 316)
         case .prompter: return isReadingPrompt ? Self.prompterReadingSize : CGSize(width: 540, height: 270)
         case .settings: return CGSize(width: 500, height: 252)
         case .screenshots: return CGSize(width: 580, height: 188)
@@ -206,7 +205,7 @@ struct IslandLayout {
         case .actions: return CGSize(width: 540, height: 304)
         case .launch: return CGSize(width: 540, height: 250)
         case .customize: return CGSize(width: 480, height: 320)
-        default: return tab.addon?.size ?? CGSize(width: 480, height: 260)
+        default: return addonPageSize ?? tab.addon?.size ?? CGSize(width: 480, height: 260)
         }
     }
 

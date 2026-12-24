@@ -38,8 +38,8 @@ final class IslandModel: ObservableObject {
 
     /// Set while a text field is in use, so the island does not close under the cursor.
     var holdOpen = false
-    /// The Passwords page widened into its full three-column layout.
-    @Published private(set) var vaultPoppedOut = false
+    /// The size an add-on's page asked for in place of the one it was named with, such as Passwords opened out.
+    @Published private(set) var addonPageSize: CGSize?
     /// The pin button in the expanded header.
     @Published var isPinned = false
     /// The page that was pinned open when the island had to hide.
@@ -252,7 +252,7 @@ final class IslandModel: ObservableObject {
         if next != .expanded {
             showsMusicVolume = false
             holdOpen = false
-            vaultPoppedOut = false
+            resetAddonPageSize()
             isPinned = false
             pinnedForReading = false
             isDropTargeted = false
@@ -550,12 +550,18 @@ final class IslandModel: ObservableObject {
         if !isPointerInside { scheduleClose(after: 2.0) }
     }
 
-    /// Widens the Passwords page into sidebar, list and details, or folds it back.
-    func setVaultPoppedOut(_ value: Bool) {
-        guard value != vaultPoppedOut else { return }
+    /// An add-on's page asks for another size, or gives the one it asked for back.
+    func setAddonPageSize(_ size: CGSize?) {
+        guard size != addonPageSize else { return }
         lastResize = Date()
-        if value { holdOpen = true }
-        withAnimation(Self.spring) { vaultPoppedOut = value }
+        withAnimation(Self.spring) { addonPageSize = size }
+    }
+
+    /// The island closed or moved to another page, so what a page asked for is void.
+    private func resetAddonPageSize() {
+        guard addonPageSize != nil else { return }
+        addonPageSize = nil
+        environment.addons.islandPageDidReset()
     }
 
     func close() {
@@ -567,7 +573,7 @@ final class IslandModel: ObservableObject {
     func select(_ tab: IslandTab) {
         guard tab != selectedTab else { return }
         holdOpen = false
-        vaultPoppedOut = false
+        resetAddonPageSize()
         showsMusicVolume = false
         if showsMirror { setMirror(false) }
         showsLyrics = false

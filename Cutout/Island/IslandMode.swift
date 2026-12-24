@@ -64,6 +64,7 @@ struct IslandTab: Hashable, Identifiable {
     static let shelf = IslandTab("shelf")
     /// Brought by the Clipboard add-on, which keeps this name for it.
     static let clipboard = IslandTab("clipboard")
+    /// Brought by the Passwords add-on, which keeps this name for it.
     static let passwords = IslandTab("passwords")
     static let prompter = IslandTab("prompter")
     static let settings = IslandTab("settings")
@@ -77,7 +78,7 @@ struct IslandTab: Hashable, Identifiable {
     static let customize = IslandTab("customize")
 
     private static let builtIn: [IslandTab] = [
-        .home, .music, .timer, .shelf, .passwords, .prompter, .settings, .screenshots,
+        .home, .music, .timer, .shelf, .prompter, .settings, .screenshots,
         .weather, .system, .devices, .actions, .launch, .customize
     ]
 
@@ -108,7 +109,6 @@ struct IslandTab: Hashable, Identifiable {
         case .music: return "Music"
         case .timer: return "Timer"
         case .shelf: return "Shelf"
-        case .passwords: return "Passwords"
         case .prompter: return "Prompter"
         case .settings: return "Settings"
         case .screenshots: return "Screenshots"
@@ -128,7 +128,6 @@ struct IslandTab: Hashable, Identifiable {
         case .music: return "music.note"
         case .timer: return "timer"
         case .shelf: return "tray.full.fill"
-        case .passwords: return "key.fill"
         case .prompter: return "text.alignleft"
         case .settings: return "gearshape.fill"
         case .screenshots: return "camera.viewfinder"

@@ -37,6 +37,12 @@ protocol CutoutAddonHost: NSObjectProtocol {
     func showToast(_ id: String)
     /// Opens this add-on's page in Settings.
     func openSettings()
+    /// Opens the island on this add-on's page (its first "tab" contribution).
+    func openIslandPage()
+    /// Makes the island's page bigger or smaller than the add-on named for it, with the island's own animation.
+    /// It goes back to the named size by itself when the island closes or moves to another page.
+    func setIslandPageSize(width: Double, height: Double)
+    func resetIslandPageSize()
 }
 
 /// The class an add-on's bundle names as its principal class.
@@ -55,6 +61,8 @@ protocol CutoutAddon: NSObjectProtocol {
     func perform(action: String)
     /// The add-on is being removed for good, not just stopped: undo anything left changed.
     @objc optional func uninstall()
+    /// The island closed or left this add-on's page, so a size it asked for no longer applies.
+    @objc optional func islandPageDidReset()
     /// What the add-on adds to the island, as `AddonContribution` describes. Called once.
     @objc optional func contributions() -> [[String: Any]]
     /// The SwiftUI view (an `AnyView`) for one of its contributions, by id. It is asked for again
@@ -94,10 +102,12 @@ enum AddonContribution {
 /// Items have a "type", and the saved setting they edit is named by "key" (in the standard defaults):
 ///
 ///     toggle   key, title, detail?, default (Bool)
+///     info     title, detail, symbol?, buttons?       a row about something that changes. Text may hold {name}, which is replaced by that value of `settingsState()`.
 ///     choice   key, title, options: [["value": String, "title": String]], default (String), style? ("menu")
 ///     slider   key, title, min, max, step, default (Double), format? ("percent")
 ///     stepper  key, title, min, max, step, default (Int), unit? ("Items")
-///     button   title, detail?, label, action
+///     button   title, detail?, label, action, confirmLabel?   a button that asks to be pressed twice when it has a confirmLabel
+///     (an "info" row's buttons: [["label", "action", "confirmLabel"?, "destructive"?, "visibleWhen"?]])
 ///     notice   text
 ///
 /// Sections may carry "enabledWhen" too. Any item may carry "visibleWhen" and "enabledWhen": an array of conditions that all have to hold.

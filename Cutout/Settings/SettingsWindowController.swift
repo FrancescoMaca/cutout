@@ -83,8 +83,6 @@ final class SettingsWindowController: NSObject {
             claude: environment.claudeHooks,
             codex: environment.codexHooks,
             cursor: environment.cursorHooks,
-            vault: environment.vault,
-            openVault: { [unowned environment] in environment.openVault() },
             testing: environment.testing,
             projects: environment.projects,
             addons: environment.addons

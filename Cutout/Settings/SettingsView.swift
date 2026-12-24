@@ -13,8 +13,6 @@ struct SettingsView: View {
     let claude: ClaudeHookIntegrationManager
     let codex: CodexHookIntegrationManager
     let cursor: CursorHookIntegrationManager
-    let vault: VaultManager
-    let openVault: () -> Void
     let testing: TestingCenter
     let projects: ProjectManager
     @ObservedObject var addons: AddonManager
@@ -26,7 +24,7 @@ struct SettingsView: View {
          notifications: NotificationMirror, calls: CallMonitor,
          discord: DiscordManager, claude: ClaudeHookIntegrationManager,
          codex: CodexHookIntegrationManager, cursor: CursorHookIntegrationManager,
-         vault: VaultManager, openVault: @escaping () -> Void, testing: TestingCenter, projects: ProjectManager,
+         testing: TestingCenter, projects: ProjectManager,
          addons: AddonManager) {
         self.navigation = navigation
         self.settings = settings
@@ -39,8 +37,6 @@ struct SettingsView: View {
         self.claude = claude
         self.codex = codex
         self.cursor = cursor
-        self.vault = vault
-        self.openVault = openVault
         self.testing = testing
         self.projects = projects
         self.addons = addons
@@ -79,8 +75,6 @@ struct SettingsView: View {
             FeaturesSettingsPage(settings: settings)
         case .defaultApps:
             DefaultAppsSettingsPage(settings: settings)
-        case .passwords:
-            PasswordsSettingsPage(settings: settings, vault: vault, openVault: openVault)
         case .weather:
             WeatherSettingsPage(settings: settings, weather: weather)
         case .agents:

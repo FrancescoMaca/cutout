@@ -61,7 +61,7 @@ final class VaultManager: ObservableObject {
     /// Set when the vault file can't be read.
     @Published private(set) var fileProblem: String?
 
-    private let settings: SettingsManager
+    private let settings: PasswordsSettings
     private let store: VaultStore
     private var vault: OpenVault?
     private var cancel: SecurityKeyCancel?
@@ -77,19 +77,13 @@ final class VaultManager: ObservableObject {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var cancellables = Set<AnyCancellable>()
 
-    init(settings: SettingsManager, store: VaultStore = .standard) {
+    init(settings: PasswordsSettings, store: VaultStore = .standard) {
         self.settings = settings
         self.store = store
         refresh()
 
         settings.$vaultClipboardSeconds
             .sink { SecureClipboard.shared.lifetime = TimeInterval(min(max($0, 5), 300)) }
-            .store(in: &cancellables)
-
-        settings.$enablePasswords
-            .dropFirst()
-            .filter { !$0 }
-            .sink { [weak self] _ in self?.lock() }
             .store(in: &cancellables)
 
         let workspace = NSWorkspace.shared.notificationCenter

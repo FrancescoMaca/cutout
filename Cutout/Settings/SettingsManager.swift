@@ -247,20 +247,6 @@ final class SettingsManager: ObservableObject {
         didSet { save(enableQuickActions, "enableQuickActions") }
     }
 
-    // MARK: Passwords
-    @Published var enablePasswords: Bool = SettingsManager.value("enablePasswords", true) {
-        didSet { save(enablePasswords, "enablePasswords") }
-    }
-    @Published var vaultAutoLockMinutes: Int = SettingsManager.value("vaultAutoLockMinutes", 5) {
-        didSet { save(vaultAutoLockMinutes, "vaultAutoLockMinutes") }
-    }
-    @Published var vaultLockOnKeyRemoval: Bool = SettingsManager.value("vaultLockOnKeyRemoval", true) {
-        didSet { save(vaultLockOnKeyRemoval, "vaultLockOnKeyRemoval") }
-    }
-    @Published var vaultClipboardSeconds: Int = SettingsManager.value("vaultClipboardSeconds", 30) {
-        didSet { save(vaultClipboardSeconds, "vaultClipboardSeconds") }
-    }
-
     // MARK: Menu & timer
     /// Raw values of the pages in the island's menu, in order.
     @Published var menuTabs: [String] = SettingsManager.value("menuTabs", IslandTab.defaultMenu.map(\.rawValue)) {
@@ -289,25 +275,10 @@ final class SettingsManager: ObservableObject {
         menuTabs = tabs.map(\.rawValue)
     }
 
-    /// Adds Passwords, once, to a menu with room for it that was saved before the page existed.
-    func addPasswordsToSavedMenu() {
-        let key = "addedPasswordsToMenu"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        UserDefaults.standard.set(true, forKey: key)
-        guard Self.store.object(forKey: "menuTabs") != nil else { return }
-
-        var tabs = orderedMenu
-        guard !tabs.contains(.passwords), tabs.count < IslandTab.menuLimit else { return }
-        let index = tabs.firstIndex(of: .clipboard).map { $0 + 1 } ?? tabs.count
-        tabs.insert(.passwords, at: index)
-        menuTabs = tabs.map(\.rawValue)
-    }
-
     /// False when the feature behind a page has been switched off.
     func isAvailable(_ tab: IslandTab) -> Bool {
         switch tab {
         case .home, .music, .timer, .shelf, .prompter, .settings, .launch, .customize: return true
-        case .passwords: return enablePasswords
         case .screenshots: return enableScreenshots
         case .weather: return enableWeather
         case .system: return enableSystemMonitor
