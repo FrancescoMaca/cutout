@@ -32,11 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment.music.start()
         environment.network.start()
         environment.startFeatures()
-        environment.spotlight.attach(
-            screen: { [weak self] in self?.windowController.currentScreen() },
-            pinnedSpace: { [weak self] in self?.windowController.pinnedSpace }
-        )
-        environment.spotlight.start()
+        environment.addons.host.screen = { [weak self] in self?.windowController.currentScreen() }
+        environment.addons.host.pinnedSpace = { [weak self] in self?.windowController.pinnedSpace }
+        environment.addons.start()
 
         // These two touch private system services, so give the window a moment first.
         startupTask = Task { [weak self] in
@@ -56,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         startupTask?.cancel()
         performanceRun?.cancel()
-        environment.spotlight.stop()
+        environment.addons.stopAll()
         environment.stopFeatures()
         environment.appAudio.shutDown()
         environment.music.stop()

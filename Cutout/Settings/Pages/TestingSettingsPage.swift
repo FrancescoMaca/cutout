@@ -8,6 +8,7 @@ import SwiftUI
 /// Buttons that make things happen on the island, for checking how it copes.
 struct TestingSettingsPage: View {
     @ObservedObject var testing: TestingCenter
+    @ObservedObject var addons: AddonManager
 
     private static let temperatures = [-40, 0, 32, 72, 100, 118]
 
@@ -71,8 +72,10 @@ struct TestingSettingsPage: View {
                 }
                 .fixedSize()
             }
-            SettingsRow("Search", detail: "Works whatever the Spotlight setting is.") {
-                Button("Show") { testing.showSpotlight() }
+            if addons.isInstalled(AddonIDs.spotlight) {
+                SettingsRow("Search", detail: "Works whatever the Spotlight setting is.") {
+                    Button("Show") { testing.showSpotlight() }
+                }
             }
             SettingsRow("Screenshot") {
                 Button("Show") { testing.showScreenshot() }

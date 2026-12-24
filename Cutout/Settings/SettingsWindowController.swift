@@ -61,7 +61,7 @@ final class SettingsWindowController: NSObject {
 
     /// An AppKit split view: the sidebar runs the full height with the window buttons inside it.
     private func makeWindow() -> NSWindow {
-        let sidebar = NSHostingController(rootView: SettingsSidebar(navigation: navigation))
+        let sidebar = NSHostingController(rootView: SettingsSidebar(navigation: navigation, addons: environment.addons))
         let page = NSHostingController(rootView: SettingsView(
             navigation: navigation,
             settings: environment.settings,
@@ -77,7 +77,8 @@ final class SettingsWindowController: NSObject {
             vault: environment.vault,
             openVault: { [unowned environment] in environment.openVault() },
             testing: environment.testing,
-            projects: environment.projects
+            projects: environment.projects,
+            addons: environment.addons
         ))
         // The window sets the sizes. SwiftUI would otherwise resize it to fit each page.
         sidebar.sizingOptions = []
@@ -138,9 +139,13 @@ final class SettingsWindowController: NSObject {
             })
         }
 
-        titleUpdates = navigation.$category.sink { [weak window] category in
-            window?.title = category.title
-        }
+        titleUpdates = navigation.$category
+            .combineLatest(navigation.$addonID, environment.addons.$installed)
+            .sink { [weak window, weak navigation] category, id, installed in
+                guard category == .addon else { window?.title = category.title; return }
+                window?.title = installed.first { $0.id == id }?.name ?? "Add-on"
+                navigation?.leaveRemovedAddon(installed)
+            }
         return window
     }
 }

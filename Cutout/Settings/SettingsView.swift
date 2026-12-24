@@ -17,6 +17,7 @@ struct SettingsView: View {
     let openVault: () -> Void
     let testing: TestingCenter
     let projects: ProjectManager
+    @ObservedObject var addons: AddonManager
 
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
@@ -25,7 +26,8 @@ struct SettingsView: View {
          notifications: NotificationMirror, calls: CallMonitor,
          discord: DiscordManager, claude: ClaudeHookIntegrationManager,
          codex: CodexHookIntegrationManager, cursor: CursorHookIntegrationManager,
-         vault: VaultManager, openVault: @escaping () -> Void, testing: TestingCenter, projects: ProjectManager) {
+         vault: VaultManager, openVault: @escaping () -> Void, testing: TestingCenter, projects: ProjectManager,
+         addons: AddonManager) {
         self.navigation = navigation
         self.settings = settings
         self.weather = weather
@@ -41,16 +43,17 @@ struct SettingsView: View {
         self.openVault = openVault
         self.testing = testing
         self.projects = projects
+        self.addons = addons
     }
 
     var body: some View {
         ZStack {
             page
                 // Each page starts at the top, and fades in over the last one.
-                .id(navigation.category)
+                .id(navigation.destination)
                 .transition(.asymmetric(insertion: .opacity, removal: .identity))
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: navigation.category)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: navigation.destination)
         .environment(\.settingsFocus, navigation.focus)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -72,8 +75,6 @@ struct SettingsView: View {
             CallsSettingsPage(settings: settings, calls: calls, discord: discord)
         case .notifications:
             NotificationsSettingsPage(settings: settings, notifications: notifications)
-        case .spotlight:
-            SpotlightSettingsPage(settings: settings)
         case .features:
             FeaturesSettingsPage(settings: settings)
         case .defaultApps:
@@ -87,7 +88,13 @@ struct SettingsView: View {
         case .projects:
             ProjectsSettingsPage(settings: settings, projects: projects)
         case .testing:
-            TestingSettingsPage(testing: testing)
+            TestingSettingsPage(testing: testing, addons: addons)
+        case .addons:
+            AddonsSettingsPage(addons: addons)
+        case .addon:
+            if let addon = addons.installed.first(where: { $0.id == navigation.addonID }) {
+                AddonSettingsPage(addons: addons, addon: addon)
+            }
         }
     }
 }

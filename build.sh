@@ -54,7 +54,7 @@ tail -n 1 build/filetools-tests.log
 
 # The search's tests: prefixes, ranking, the apps on this Mac and the App Store's answers.
 if ! xcrun swiftc -O -suppress-warnings -target "$(uname -m)-apple-macos14.6" -o build/spotlight-tests \
-        Cutout/Features/Spotlight/Core/*.swift Tests/SpotlightTests/main.swift > build/spotlight-tests.log 2>&1 \
+        Addons/Spotlight/Core/*.swift Tests/SpotlightTests/main.swift > build/spotlight-tests.log 2>&1 \
         || ! build/spotlight-tests >> build/spotlight-tests.log 2>&1; then
     cat build/spotlight-tests.log
     echo "The search's tests failed, so Cutout wasn't built. Full log: build/spotlight-tests.log"
@@ -124,6 +124,10 @@ else
     echo "Note: no signing certificate found, so macOS may forget permissions after each build."
     echo "See \"Keeping permissions between builds\" in README.md."
 fi
+
+# The add-ons are built apart from the app and installed from Settings > Add-ons, so the app has
+# none of them inside. They're signed with the same certificate, which Cutout requires.
+IDENTITY="$IDENTITY" sh addons.sh
 
 echo "Built build/Cutout.app"
 

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.swondi.cutout.addon.spotlight</string>
+	<key>CFBundleName</key>
+	<string>Spotlight</string>
+	<key>CFBundleExecutable</key>
+	<string>Spotlight</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>NSPrincipalClass</key>
+	<string>CutoutSpotlightAddon</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.6</string>
+	<key>CutoutAddonAPIVersion</key>
+	<integer>1</integer>
+	<key>CutoutAddonSummary</key>
+	<string>Your own search on ⌘Space: apps, files, iPhone apps, the web, and a calculator that solves equations.</string>
+	<key>CutoutAddonSymbol</key>
+	<string>magnifyingglass</string>
+	<key>CutoutAddonColor</key>
+	<string>yellow</string>
+</dict>
+</plist>

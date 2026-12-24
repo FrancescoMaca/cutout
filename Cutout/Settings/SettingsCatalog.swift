@@ -26,7 +26,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case animations
     case calls
     case notifications
-    case spotlight
     case features
     case defaultApps
     case passwords
@@ -34,12 +33,16 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case agents
     case projects
     case testing
+    /// Add-ons: the page that installs and removes them.
+    case addons
+    /// The page of one installed add-on, which `SettingsNavigation.addonID` names. Not in the sidebar.
+    case addon
 
     /// The sidebar's groups, each under its own title.
     static let groups: [SettingsCategoryGroup] = [
         SettingsCategoryGroup(title: "Island", categories: [.general, .customization, .idle]),
         SettingsCategoryGroup(title: "Activity", categories: [.music, .animations, .calls, .notifications]),
-        SettingsCategoryGroup(title: "Tools", categories: [.spotlight, .features, .defaultApps, .passwords, .weather, .agents]),
+        SettingsCategoryGroup(title: "Tools", categories: [.features, .defaultApps, .passwords, .weather, .agents, .addons]),
         SettingsCategoryGroup(title: "Developer", categories: [.projects, .testing])
     ]
 
@@ -54,7 +57,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .animations: return "System Indicators"
         case .calls: return "Calls"
         case .notifications: return "Notifications"
-        case .spotlight: return "Spotlight"
         case .features: return "Features"
         case .defaultApps: return "Default Apps"
         case .passwords: return "Passwords"
@@ -62,6 +64,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .agents: return "Agents"
         case .projects: return "Projects"
         case .testing: return "Testing"
+        case .addons: return "Add-ons"
+        case .addon: return "Add-on"
         }
     }
 
@@ -75,7 +79,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .animations: return .orange
         case .calls: return .green
         case .notifications: return .red
-        case .spotlight: return .yellow
         case .features: return .blue
         case .defaultApps: return Color(red: 0.93, green: 0.45, blue: 0.2)
         case .passwords: return .teal
@@ -83,6 +86,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .agents: return Color(white: 0.24)
         case .projects: return .mint
         case .testing: return .brown
+        case .addons: return Color(red: 0.50, green: 0.38, blue: 0.95)
+        case .addon: return .gray
         }
     }
 
@@ -95,7 +100,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .animations: return "speaker.wave.2.fill"
         case .calls: return "phone.fill"
         case .notifications: return "bell.badge.fill"
-        case .spotlight: return "magnifyingglass"
         case .features: return "square.grid.2x2.fill"
         case .defaultApps: return "doc.badge.gearshape.fill"
         case .passwords: return "key.fill"
@@ -103,6 +107,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .agents: return "terminal.fill"
         case .projects: return "externaldrive.fill.badge.checkmark"
         case .testing: return "ladybug.fill"
+        case .addons: return "puzzlepiece.extension.fill"
+        case .addon: return "puzzlepiece.extension.fill"
         }
     }
 }
@@ -117,7 +123,6 @@ enum SettingID: String, CaseIterable, Identifiable {
     case volume, brightness, replacePopups, displayStyle, focusChanges, focusDuration, networkChanges
     case showCalls, faceTimeContact, browserDetection, discordControls
     case showNotifications, hideBanners, phoneIcons
-    case spotlightMode, spotlightPhoneApps, spotlightWebEngine, spotlightRecents, spotlightLook, spotlightClarity
     case clipboardHistory, historyLimit, saveHistory
     case sensitiveHandling, sensitiveMask, sensitiveExpiry, sensitiveLock, sensitiveWarning
     case screenshotDetection, screenshotFolder, clipboardScreenshots, clipboardScreenshotLifetime
@@ -147,8 +152,6 @@ enum SettingID: String, CaseIterable, Identifiable {
             return .calls
         case .showNotifications, .hideBanners, .phoneIcons:
             return .notifications
-        case .spotlightMode, .spotlightPhoneApps, .spotlightWebEngine, .spotlightRecents, .spotlightLook, .spotlightClarity:
-            return .spotlight
         case .clipboardHistory, .historyLimit, .saveHistory, .sensitiveHandling, .sensitiveMask,
              .sensitiveExpiry, .sensitiveLock, .sensitiveWarning, .screenshotDetection, .screenshotFolder,
              .clipboardScreenshots, .clipboardScreenshotLifetime,
@@ -210,12 +213,6 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .showNotifications: return "Show Notifications in the Island"
         case .hideBanners: return "Replace Standard macOS Banners"
         case .phoneIcons: return "Fetch Icons for iPhone Apps"
-        case .spotlightMode: return "Spotlight"
-        case .spotlightPhoneApps: return "Include iPhone Apps"
-        case .spotlightWebEngine: return "Web Search"
-        case .spotlightRecents: return "Recent Items"
-        case .spotlightLook: return "Background"
-        case .spotlightClarity: return "Transparency"
         case .clipboardHistory: return "Clipboard History"
         case .historyLimit: return "History Limit"
         case .shelfRows: return "Rows on the Shelf"
@@ -305,12 +302,6 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .discordControls: return "voice channel server soundboard webcam camera mute connect client id"
         case .showNotifications: return "banners accessibility alerts"
         case .phoneIcons: return "app store"
-        case .spotlightMode: return "search command space cmd shortcut launcher keyboard find files apps"
-        case .spotlightPhoneApps: return "search app store ios privacy network prefix"
-        case .spotlightWebEngine: return "web google duckduckgo bing brave browser search engine"
-        case .spotlightRecents: return "history clear recent opened"
-        case .spotlightLook: return "search appearance glass frosted solid opaque dark tinted theme"
-        case .spotlightClarity: return "search see-through glass opacity blur"
         case .clipboardHistory, .historyLimit, .saveHistory: return "copy paste privacy"
         case .sensitiveHandling, .sensitiveMask, .sensitiveExpiry, .sensitiveLock, .sensitiveWarning:
             return "clipboard password ssn social security credit card token key secret private warning triangle copy paste"
@@ -334,28 +325,42 @@ enum SettingID: String, CaseIterable, Identifiable {
     }
 }
 
+/// A page of the window: one of the fixed categories, or the page of an installed add-on.
+enum SettingsDestination: Hashable {
+    case category(SettingsCategory)
+    case addon(String)
+}
+
 enum SettingsSearchResult: Identifiable, Equatable {
     case category(SettingsCategory)
     case setting(SettingID)
+    /// An installed add-on's page.
+    case addon(String)
+    /// A setting on an add-on's page, by its title.
+    case addonSetting(addon: String, title: String)
 
     var id: String {
         switch self {
         case .category(let category): return "category.\(category.rawValue)"
         case .setting(let setting): return "setting.\(setting.rawValue)"
+        case .addon(let id): return "addon.\(id)"
+        case .addonSetting(let id, let title): return "addon.\(id).\(title)"
         }
     }
 
     /// The page it's found on.
-    var page: SettingsCategory {
+    var destination: SettingsDestination {
         switch self {
-        case .category(let category): return category
-        case .setting(let setting): return setting.category
+        case .category(let category): return .category(category)
+        case .setting(let setting): return .category(setting.category)
+        case .addon(let id), .addonSetting(let id, _): return .addon(id)
         }
     }
 
     /// Categories whose names match, then settings that match by name, then those that
     /// match by description or another word for them. Every word typed has to be found.
-    static func matching(_ query: String) -> [SettingsSearchResult] {
+    /// The pages of installed add-ons are searched along with the rest.
+    static func matching(_ query: String, addons: [AddonManager.Installed] = []) -> [SettingsSearchResult] {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else { return [] }
 
@@ -364,15 +369,20 @@ enum SettingsSearchResult: Identifiable, Equatable {
         }
 
         let categories = SettingsCategory.allCases
-            .filter { has($0.title) }
+            .filter { $0 != .addon && has($0.title) }
             .map { SettingsSearchResult.category($0) }
+        let pages = addons.filter { has($0.name) }.map { SettingsSearchResult.addon($0.id) }
         let named = SettingID.allCases.filter { has($0.title) }
         let described = SettingID.allCases.filter { setting in
             !named.contains(setting)
                 && has([setting.title, setting.detail ?? "", setting.keywords, setting.category.title]
                     .joined(separator: " "))
         }
-        return categories + (named + described).map { SettingsSearchResult.setting($0) }
+        let inAddons = addons.flatMap { addon in
+            addon.settingTitles.filter { has($0) || has("\($0) \(addon.name)") }
+                .map { SettingsSearchResult.addonSetting(addon: addon.id, title: $0) }
+        }
+        return categories + pages + (named + described).map { SettingsSearchResult.setting($0) } + inAddons
     }
 }
 
@@ -382,10 +392,16 @@ final class SettingsNavigation: ObservableObject {
     private static let key = "settingsCategory"
 
     /// Remembered, so Settings opens where it was left.
-    @Published var category = SettingsCategory(
+    @Published private(set) var category = SettingsCategory(
         rawValue: UserDefaults.standard.string(forKey: SettingsNavigation.key) ?? ""
-    ) ?? .general {
-        didSet { UserDefaults.standard.set(category.rawValue, forKey: Self.key) }
+    ).flatMap { $0 == .addon ? nil : $0 } ?? .general {
+        didSet { if category != .addon { UserDefaults.standard.set(category.rawValue, forKey: Self.key) } }
+    }
+    /// The add-on whose page is showing, when `category` is `.addon`.
+    @Published private(set) var addonID: String?
+
+    var destination: SettingsDestination {
+        category == .addon ? .addon(addonID ?? "") : .category(category)
     }
 
     /// What's typed in the search field.
@@ -396,14 +412,22 @@ final class SettingsNavigation: ObservableObject {
 
     private var focusTask: Task<Void, Never>?
 
-    func show(_ category: SettingsCategory) {
+    func show(_ destination: SettingsDestination) {
         clearFocus()
-        self.category = category
+        switch destination {
+        case .category(let category):
+            self.category = category
+        case .addon(let id):
+            addonID = id
+            category = .addon
+        }
     }
+
+    func show(_ category: SettingsCategory) { show(.category(category)) }
 
     func open(_ result: SettingsSearchResult) {
         selectedResult = result.id
-        show(result.page)
+        show(result.destination)
         guard case .setting(let setting) = result else { return }
 
         focus = setting
@@ -412,6 +436,11 @@ final class SettingsNavigation: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.focus = nil
         }
+    }
+
+    /// An add-on was removed while its page was showing.
+    func leaveRemovedAddon(_ installed: [AddonManager.Installed]) {
+        if category == .addon, !installed.contains(where: { $0.id == addonID }) { show(.addons) }
     }
 
     private func clearFocus() {

@@ -210,7 +210,7 @@ final class TestingCenter: ObservableObject {
     }
 
     func showSpotlight() {
-        perform { [weak self] in self?.environment.spotlight.toggle() }
+        perform { [weak self] in self?.environment.addons.perform("toggle", on: AddonIDs.spotlight) }
     }
 
     func showScreenshot() {

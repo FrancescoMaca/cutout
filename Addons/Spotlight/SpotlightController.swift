@@ -18,12 +18,10 @@ final class SpotlightController {
     /// The search box and the room around it. The list of results hangs from it.
     static let boxTopInset: CGFloat = 40
 
-    private let settings: SettingsManager
+    private let host: CutoutAddonHost
     private let state = SpotlightState()
     private let hotKey = GlobalHotKey()
-    private var panel: NotchPanel?
-    private var screen: (() -> NSScreen?)?
-    private var pinnedSpace: (() -> PinnedSpace?)?
+    private var panel: SpotlightPanel?
     private var cancellables = Set<AnyCancellable>()
     private var observers: [NSObjectProtocol] = []
     private var keyMonitor: Any?
@@ -32,16 +30,10 @@ final class SpotlightController {
     /// Whether ⌘Space is registered to Cutout.
     private(set) var hotKeyActive = false
 
-    init(settings: SettingsManager) {
-        self.settings = settings
+    init(host: CutoutAddonHost) {
+        self.host = host
         state.onClose = { [weak self] in self?.hide() }
         state.onOpen = { [weak self] result, reveal in self?.open(result, reveal: reveal) }
-    }
-
-    /// The screen to open on: the one with the island.
-    func attach(screen: @escaping () -> NSScreen?, pinnedSpace: @escaping () -> PinnedSpace? = { nil }) {
-        self.screen = screen
-        self.pinnedSpace = pinnedSpace
     }
 
     func start() {
@@ -49,8 +41,7 @@ final class SpotlightController {
         hotKey.onPress = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.toggle() } }
         }
-        settings.$spotlightMode
-            .removeDuplicates()
+        SpotlightPrefs.modes
             .sink { [weak self] mode in self?.apply(mode) }
             .store(in: &cancellables)
     }
@@ -60,7 +51,7 @@ final class SpotlightController {
         hotKey.unregister()
         panel?.orderOut(nil)
         // With Cutout gone nothing would answer ⌘Space. A choice of Disabled is left as it was.
-        if settings.spotlightMode == .on { SpotlightShortcut.restoreNative() }
+        if SpotlightPrefs.mode == .on { SpotlightShortcut.restoreNative() }
     }
 
     private func apply(_ mode: SpotlightMode) {
@@ -89,15 +80,15 @@ final class SpotlightController {
     }
 
     func show() {
-        guard !isShown, let screen = screen?() ?? NSScreen.main else { return }
+        guard !isShown, let screen = host.islandScreen() ?? NSScreen.main else { return }
         isShown = true
 
-        let look = SpotlightLook(rawValue: settings.spotlightLook) ?? .island
+        let look = SpotlightPrefs.look
         state.liquid = look == .liquid
-        state.prepare(theme: look.theme ?? settings.islandTheme,
-                      clarity: look == .island || look == .liquid ? settings.glassClarity : settings.spotlightClarity,
-                      searchesPhoneApps: settings.spotlightPhoneApps,
-                      webEngine: WebSearchEngine(rawValue: settings.spotlightWebEngine) ?? .google)
+        state.prepare(theme: look.theme ?? SpotlightPrefs.islandTheme,
+                      clarity: look == .island || look == .liquid ? SpotlightPrefs.glassClarity : SpotlightPrefs.clarity,
+                      searchesPhoneApps: SpotlightPrefs.phoneApps,
+                      webEngine: SpotlightPrefs.webEngine)
         let panel = self.panel ?? makePanel()
         self.panel = panel
 
@@ -112,7 +103,7 @@ final class SpotlightController {
         panel.orderFrontRegardless()
         // The island lives in its own space above the desktops. Joining it lets the window level
         // put the search above the island instead of below it.
-        pinnedSpace?()?.pin(panel)
+        host.pinToIslandSpace(panel)
         panel.makeKey()
         watchKeys()
         state.content = 1
@@ -151,8 +142,8 @@ final class SpotlightController {
 
     // MARK: - The window
 
-    private func makePanel() -> NotchPanel {
-        let panel = NotchPanel(
+    private func makePanel() -> SpotlightPanel {
+        let panel = SpotlightPanel(
             contentRect: NSRect(origin: .zero, size: Self.panelSize),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
         )

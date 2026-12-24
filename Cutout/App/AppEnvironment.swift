@@ -43,7 +43,7 @@ final class AppEnvironment {
     let discord = DiscordManager()
     lazy var vault = VaultManager(settings: settings)
     lazy var testing = TestingCenter(environment: self)
-    lazy var spotlight = SpotlightController(settings: settings)
+    let addons = AddonManager()
 
     private lazy var settingsWindow = SettingsWindowController(environment: self)
     /// The island, set once it exists.

@@ -9,6 +9,7 @@ import AppKit
 /// Search on top of the list of categories, over the standard sidebar material.
 struct SettingsSidebar: View {
     @ObservedObject var navigation: SettingsNavigation
+    @ObservedObject var addons: AddonManager
 
     private var isSearching: Bool {
         !navigation.query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -17,7 +18,7 @@ struct SettingsSidebar: View {
     var body: some View {
         VStack(spacing: 6) {
             SettingsSearchField(prompt: "Search", text: $navigation.query) {
-                if let first = SettingsSearchResult.matching(navigation.query).first {
+                if let first = SettingsSearchResult.matching(navigation.query, addons: addons.installed).first {
                     navigation.open(first)
                 }
             }
@@ -42,21 +43,29 @@ struct SettingsSidebar: View {
         .ignoresSafeArea()
     }
 
-    private var categorySelection: Binding<SettingsCategory?> {
+    private var selection: Binding<SettingsDestination?> {
         Binding(
-            get: { navigation.category },
+            get: { navigation.destination },
             // There is always a page showing, so clicking empty space changes nothing.
-            set: { category in
-                if let category { navigation.show(category) }
+            set: { destination in
+                if let destination { navigation.show(destination) }
             }
         )
     }
 
     private var categories: some View {
-        List(selection: categorySelection) {
+        List(selection: selection) {
             ForEach(SettingsCategory.groups) { group in
                 Section(group.title) {
                     rows(group.categories)
+                }
+            }
+            if !addons.installed.isEmpty {
+                Section("Add-ons") {
+                    ForEach(addons.installed) { addon in
+                        row(title: addon.name, symbol: addon.symbol, color: addon.color)
+                            .tag(SettingsDestination.addon(addon.id))
+                    }
                 }
             }
         }
@@ -67,21 +76,25 @@ struct SettingsSidebar: View {
 
     private func rows(_ group: [SettingsCategory]) -> some View {
         ForEach(group) { category in
-            HStack(spacing: 8) {
-                SettingsIcon(category: category, size: SettingsMetrics.sidebarIconSize)
-                Text(category.title)
-                    .font(SettingsMetrics.labelFont)
-                    .lineLimit(1)
-            }
-            .frame(height: 28)
-            .tag(category)
+            row(title: category.title, symbol: category.symbolName, color: category.color)
+                .tag(SettingsDestination.category(category))
         }
+    }
+
+    private func row(title: String, symbol: String, color: Color) -> some View {
+        HStack(spacing: 8) {
+            SettingsIcon(symbol: symbol, color: color, size: SettingsMetrics.sidebarIconSize)
+            Text(title)
+                .font(SettingsMetrics.labelFont)
+                .lineLimit(1)
+        }
+        .frame(height: 28)
     }
 
     // MARK: - Search results
 
     private var results: some View {
-        let found = SettingsSearchResult.matching(navigation.query)
+        let found = SettingsSearchResult.matching(navigation.query, addons: addons.installed)
         let selection = Binding<String?>(
             get: { navigation.selectedResult },
             set: { id in
@@ -109,9 +122,19 @@ struct SettingsSidebar: View {
         }
     }
 
+    private func icon(of result: SettingsSearchResult) -> (symbol: String, color: Color) {
+        switch result.destination {
+        case .category(let category): return (category.symbolName, category.color)
+        case .addon(let id):
+            let addon = addons.installed.first { $0.id == id }
+            return (addon?.symbol ?? "puzzlepiece.extension.fill", addon?.color ?? .gray)
+        }
+    }
+
     private func resultRow(_ result: SettingsSearchResult) -> some View {
-        HStack(spacing: 8) {
-            SettingsIcon(category: result.page, size: 20)
+        let look = icon(of: result)
+        return HStack(spacing: 8) {
+            SettingsIcon(symbol: look.symbol, color: look.color, size: 20)
             VStack(alignment: .leading, spacing: 1) {
                 switch result {
                 case .category(let category):
@@ -121,6 +144,15 @@ struct SettingsSidebar: View {
                     Text(setting.title)
                         .font(SettingsMetrics.labelFont)
                     Text(setting.category.title)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                case .addon(let id):
+                    Text(addons.installed.first { $0.id == id }?.name ?? "Add-on")
+                        .font(SettingsMetrics.labelFont)
+                case .addonSetting(let id, let title):
+                    Text(title)
+                        .font(SettingsMetrics.labelFont)
+                    Text(addons.installed.first { $0.id == id }?.name ?? "Add-on")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -134,15 +166,16 @@ struct SettingsSidebar: View {
 
 /// A white symbol on a rounded square of the category's color.
 private struct SettingsIcon: View {
-    let category: SettingsCategory
+    let symbol: String
+    let color: Color
     let size: CGFloat
 
     var body: some View {
-        Image(systemName: category.symbolName)
+        Image(systemName: symbol)
             .font(.system(size: size * 0.5, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(category.color.gradient,
+            .background(color.gradient,
                         in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
             .accessibilityHidden(true)
     }
