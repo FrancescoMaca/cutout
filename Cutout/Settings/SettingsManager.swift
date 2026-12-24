@@ -10,6 +10,23 @@ enum DisplayTarget: String, CaseIterable, Identifiable {
     var title: String { self == .builtIn ? "Built-in display" : "Main display" }
 }
 
+/// What the island does when the pointer comes along the menu bar from either side, toward the
+/// icons and menus its width may be covering.
+enum MenuBarYield: String, CaseIterable, Identifiable {
+    case off
+    case collapse
+    case hide
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: return "Off"
+        case .collapse: return "Collapse"
+        case .hide: return "Hide Behind Notch"
+        }
+    }
+}
+
 enum TemperatureUnit: String, CaseIterable, Identifiable {
     case fahrenheit
     case celsius
@@ -34,6 +51,9 @@ final class SettingsManager: ObservableObject {
     @Published var islandWidth: Double = SettingsManager.value("islandWidth", 318) { didSet { save(islandWidth, "islandWidth") } }
     @Published var displayTarget = DisplayTarget(rawValue: SettingsManager.value("displayTarget", "")) ?? .builtIn {
         didSet { save(displayTarget.rawValue, "displayTarget") }
+    }
+    @Published var menuBarYield = MenuBarYield(rawValue: SettingsManager.value("menuBarYield", "")) ?? .collapse {
+        didSet { save(menuBarYield.rawValue, "menuBarYield") }
     }
     @Published var openOnHover: Bool = SettingsManager.value("openOnHover", false) { didSet { save(openOnHover, "openOnHover") } }
     @Published var hideForFullScreenVideo: Bool = SettingsManager.value("hideForFullScreenVideo", true) {

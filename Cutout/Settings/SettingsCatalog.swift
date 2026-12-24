@@ -111,7 +111,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
 /// One setting. Its order here is the order search results come in.
 enum SettingID: String, CaseIterable, Identifiable {
-    case islandWidth, display, openOnHover, hideForVideo, haptics, openAtLogin
+    case islandWidth, display, openOnHover, menuBarYield, hideForVideo, haptics, openAtLogin
     case islandStyle, edgeColor, edgeClearance, artworkTint, transparency, hoverPreview
     case idleBattery, idleTime, idleDate, idleWeather, idleEvent, idleCPU, idleMemory, idleDownload
     case showAtOnce, keepIdleItems
@@ -130,7 +130,7 @@ enum SettingID: String, CaseIterable, Identifiable {
 
     var category: SettingsCategory {
         switch self {
-        case .islandWidth, .display, .openOnHover, .hideForVideo, .haptics, .openAtLogin:
+        case .islandWidth, .display, .openOnHover, .menuBarYield, .hideForVideo, .haptics, .openAtLogin:
             return .general
         case .islandStyle, .edgeColor, .edgeClearance, .artworkTint, .transparency, .hoverPreview:
             return .customization
@@ -163,6 +163,7 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .islandWidth: return "Island Width"
         case .display: return "Display"
         case .openOnHover: return "Open When Hovering Over the Island"
+        case .menuBarYield: return "Make Way for Menu Bar Icons"
         case .hideForVideo: return "Hide During Full-Screen Video"
         case .haptics: return "Haptic Feedback"
         case .openAtLogin: return "Open at Login"
@@ -252,6 +253,7 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .islandWidth: return "size notch"
         case .display: return "screen monitor show on"
         case .openOnHover: return "pointer mouse preview click"
+        case .menuBarYield: return "status icons menus top right left covered hidden under overlap collapse notch menubar"
         case .hideForVideo: return "fullscreen full screen movie youtube netflix autohide auto-hide"
         case .openAtLogin: return "launch start startup"
         case .islandStyle: return "theme background dark tinted frosted black glass customization"

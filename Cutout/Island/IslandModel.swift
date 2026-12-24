@@ -30,6 +30,7 @@ final class IslandModel: ObservableObject {
     nonisolated enum TuckReason: Sendable {
         case screenLock
         case fullScreenVideo
+        case menuBar
         case test
     }
     /// How size changes are animated.
@@ -539,6 +540,7 @@ final class IslandModel: ObservableObject {
         // Opened by hand while hidden, the old pin no longer applies.
         pinnedTabWhileHidden = nil
         // Asking for the island outranks hiding it for a video.
+        if tuckReasons.contains(.menuBar) { reveal(from: .menuBar) }
         if tuckReasons == [.fullScreenVideo] { reveal(from: .fullScreenVideo) }
         guard !isTucked else { return }
         sequence?.cancel()
@@ -596,6 +598,55 @@ final class IslandModel: ObservableObject {
         return !overNotch
     }
 
+    // MARK: Menu bar
+
+    private var menuBarWatch: Task<Void, Never>?
+
+    /// Whether the pointer is in the menu bar beside the notch, where the icons are, rather than
+    /// over the notch itself. `margin` extends the strip downwards.
+    private func pointerIsInMenuBarSides(margin: CGFloat = 0) -> Bool {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) else { return false }
+        let menuBar = max(closedHeight, screen.frame.maxY - screen.visibleFrame.maxY)
+        let inStrip = mouse.y >= screen.frame.maxY - menuBar - margin
+        return inStrip && abs(mouse.x - screen.frame.midX) > idleWidth / 2 + 8
+    }
+
+    /// The pointer has just reached the island along the menu bar, from the left or right. If the
+    /// setting asks, the island gets out of the way and the pointer carries on to the icons.
+    /// Returns whether it did, in which case the hover is not treated as a visit to the island.
+    private func yieldsToMenuBar() -> Bool {
+        let choice = settings.menuBarYield
+        guard choice != .off, !isPinned, !holdOpen, !isFileDragActive, !isDropTargeted,
+              NSEvent.pressedMouseButtons == 0, pointerIsInMenuBarSides() else { return false }
+
+        switch mode {
+        case .expanded, .peek:
+            if choice == .hide { tuckForMenuBar() } else { close() }
+        case .closed, .musicPreview, .charging:
+            if choice == .hide { tuckForMenuBar() }
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Hidden inside the notch until the pointer is done with the menu bar.
+    private func tuckForMenuBar() {
+        tuck(for: .menuBar)
+        menuBarWatch?.cancel()
+        menuBarWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard let self, self.tuckReasons.contains(.menuBar) else { return }
+                if self.settings.menuBarYield != .hide || !self.pointerIsInMenuBarSides(margin: 14) {
+                    self.reveal(from: .menuBar)
+                    return
+                }
+            }
+        }
+    }
+
     func handleHover(_ hovering: Bool) {
         guard !isTucked, isPointerInside != hovering else { return }
         isPointerInside = hovering
@@ -604,6 +655,7 @@ final class IslandModel: ObservableObject {
 
         if hovering {
             closeTask?.cancel()
+            if yieldsToMenuBar() { return }
             guard mode == .closed || mode == .musicPreview || mode == .charging else { return }
             guard !isClosingAwayFromNotch else { return }
 
