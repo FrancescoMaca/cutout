@@ -257,7 +257,7 @@ struct PeekView: View {
                         }
                     }
                     Spacer()
-                    MusicOutputButton(output: model.environment.audioOutput, router: model.environment.appAudio,
+                    MusicOutputButton(output: model.environment.audioOutput, addons: model.environment.addons,
                                       player: music.routablePlayerID, playerName: music.sourceName)
                     control("arrow.up.forward.app", music.sourceName.isEmpty ? "Open the player" : "Open \(music.sourceName)",
                             size: 13) { model.openPlayerApp() }

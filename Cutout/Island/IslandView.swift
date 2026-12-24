@@ -62,7 +62,8 @@ struct IslandView: View {
             idle: idleArrangement,
             isHovered: model.isHovered,
             showsVolumeSlider: model.showsMusicVolume && model.selectedTab == .music && showsMusic,
-            showsAppVolume: music.routablePlayerID != nil,
+            showsAppVolume: music.routablePlayerID != nil
+                && !model.environment.addons.contributions(to: AddonContribution.musicVolume).isEmpty,
             tab: settings.isAvailable(model.selectedTab) ? model.selectedTab : .home,
             showsMirror: model.showsMirror,
             showsLyrics: model.showsLyrics && model.selectedTab == .music && showsMusic

@@ -8,7 +8,6 @@ final class AppEnvironment {
 
     let music = MusicManager()
     let audioOutput = AudioOutputMonitor()
-    let appAudio = AppAudioRouter()
     let battery = BatteryManager()
     let brightness = BrightnessManager()
     let focus = FocusManager()
@@ -75,7 +74,6 @@ final class AppEnvironment {
         fileJobs.onFiles = { [weak shelf = self.shelf] urls in shelf?.add(urls) }
         audioOutput.onOutputChange = { [weak music = self.music] in music?.outputDeviceChanged() }
         audioOutput.start()
-        appAudio.start()
         projects.start()
         settings.addPrompterToSavedMenu()
         settings.$enableScreenshots

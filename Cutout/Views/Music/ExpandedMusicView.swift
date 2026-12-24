@@ -41,10 +41,12 @@ struct ExpandedMusicView: View {
     let music: MusicManager
     /// Where the sound is going, shown opposite the lyrics button.
     let audioOutput: AudioOutputMonitor
-    /// The output and level chosen for each player.
-    @ObservedObject var appAudio: AppAudioRouter
+    /// What add-ons add to the volume rows and the output menu, such as a level for each player.
+    @ObservedObject var addons: AddonManager
     /// The player shown, when its sound can be set apart from the Mac's.
     let routablePlayer: String?
+    /// Whether an add-on has a row for that player.
+    let showsAppVolume: Bool
 
     let onPreviewSeek: (CGFloat) -> Void
     let onSeek: (CGFloat) -> Void
@@ -88,19 +90,11 @@ struct ExpandedMusicView: View {
     /// This player's own level, a share of what the Mac is set to.
     @ViewBuilder
     private func appVolumeRow(_ player: String) -> some View {
-        if let problem = appAudio.problems[player] {
-            volumeNote(problem.message)
-        } else {
-            let volume = appAudio.route(for: player).volume
-            MusicVolumeControl(
-                volume: volume,
-                isMuted: volume <= 0.01,
-                waveformColor: waveformColor,
-                icon: appIcon,
-                name: sourceName.isEmpty ? "This app" : sourceName,
-                onVolumeChange: { appAudio.setVolume($0, for: player) },
-                onToggleMute: { appAudio.toggleMute(player) }
-            )
+        let context: [String: Any] = [
+            "player": player, "playerName": sourceName, "icon": appIcon as Any, "tint": waveformColor
+        ]
+        ForEach(addons.contributions(to: AddonContribution.musicVolume)) { contribution in
+            addons.view(for: contribution, context: context)
         }
     }
 
@@ -293,14 +287,14 @@ struct ExpandedMusicView: View {
                         PanelChip(title: "Allow shuffle", isSelected: false, action: onOpenAutomationSettings)
                             .help("Turn on Music for Cutout under Automation in System Settings")
                     }
-                    MusicOutputButton(output: audioOutput, router: appAudio, player: routablePlayer,
+                    MusicOutputButton(output: audioOutput, addons: addons, player: routablePlayer,
                                       playerName: sourceName, width: 28, height: 34)
                 }
             }
 
             if isVolumeControlExpanded {
                 VStack(spacing: MusicPageMetrics.volumeSpacing) {
-                    if let routablePlayer {
+                    if let routablePlayer, showsAppVolume {
                         appVolumeRow(routablePlayer)
                             .frame(height: MusicPageMetrics.volumeHeight)
                     }
@@ -329,105 +323,3 @@ struct ExpandedMusicView: View {
     }
 }
 
-private struct MusicVolumeControl: View {
-    let volume: Double
-    let isMuted: Bool
-    let waveformColor: Color
-    /// An app's icon in place of the speaker, for that app's own level.
-    var icon: NSImage?
-    let name: String
-    let onVolumeChange: (Double) -> Void
-    let onToggleMute: () -> Void
-
-    private var displayVolume: Double {
-        isMuted ? 0 : min(max(volume, 0), 1)
-    }
-
-    private var volumeIconName: String {
-        switch displayVolume {
-        case ...0.01:
-            return "speaker.slash.fill"
-        case ..<0.34:
-            return "speaker.wave.1.fill"
-        case ..<0.67:
-            return "speaker.wave.2.fill"
-        default:
-            return "speaker.wave.3.fill"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Button(action: onToggleMute) {
-                Group {
-                    if let icon {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .frame(width: 16, height: 16)
-                            .opacity(isMuted ? 0.4 : 1)
-                    } else {
-                        Image(systemName: volumeIconName)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(isMuted ? .white.opacity(0.45) : .white.opacity(0.86))
-                    }
-                }
-                .frame(width: 24, height: 24)
-            }
-            .buttonStyle(IslandControlButtonStyle())
-            .help(isMuted ? "Unmute \(name)" : "Mute \(name)")
-            .accessibilityLabel(isMuted ? "Unmute \(name)" : "Mute \(name)")
-
-            GeometryReader { proxy in
-                let width = max(proxy.size.width, 1)
-                let fillWidth = width * displayVolume
-                let scrollStep = 0.006
-
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.12))
-                        .frame(height: 5)
-
-                    Capsule()
-                        .fill(isMuted ? Color.white.opacity(0.35) : waveformColor)
-                        .frame(width: fillWidth, height: 5)
-
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: 11, height: 11)
-                        .shadow(color: .black.opacity(0.28), radius: 2, y: 1)
-                        .offset(x: min(max(fillWidth - 5.5, 0), width - 11))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let nextVolume = min(max(value.location.x / width, 0), 1)
-                            onVolumeChange(nextVolume)
-                        }
-                )
-                .overlay(
-                    ScrollSwipeCatcher { _, deltaY in
-                        let nextVolume = min(max(displayVolume + (Double(deltaY) * scrollStep), 0), 1)
-                        onVolumeChange(nextVolume)
-                    }
-                )
-            }
-            .frame(height: 24)
-            .help("\(name) volume")
-            .accessibilityElement()
-            .accessibilityLabel("\(name) volume")
-            .accessibilityValue("\(Int((displayVolume * 100).rounded())) percent")
-            .accessibilityAdjustableAction { direction in
-                onVolumeChange(min(max(displayVolume + (direction == .increment ? 0.05 : -0.05), 0), 1))
-            }
-
-            Text("\(Int((displayVolume * 100).rounded()))%")
-                .font(.system(size: 11, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.56))
-                .frame(width: 34, alignment: .trailing)
-        }
-        .padding(.horizontal, 2)
-    }
-}

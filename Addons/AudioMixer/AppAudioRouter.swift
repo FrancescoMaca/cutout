@@ -80,6 +80,14 @@ final class AppAudioRouter: ObservableObject {
 
     func route(for app: String) -> Route { routes[app] ?? Route() }
 
+    /// Every player back to the Mac's output at full volume.
+    func resetAll() {
+        routes = [:]
+        problems = [:]
+        defaults.removeObject(forKey: Self.defaultsKey)
+        reconcile()
+    }
+
     func setVolume(_ volume: Double, for app: String) {
         var route = route(for: app)
         route.volume = min(max(volume, 0), 1)

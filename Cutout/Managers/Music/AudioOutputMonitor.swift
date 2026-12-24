@@ -61,6 +61,17 @@ final class AudioOutputMonitor: ObservableObject {
     private var isStarted = false
     private var listener: AudioObjectPropertyListenerBlock?
 
+    /// The start of the name of every device Cutout makes, which are not the person's to choose.
+    nonisolated static let cutoutDevicePrefix = "Cutout "
+
+    nonisolated static func uid(of device: AudioDeviceID) -> String? {
+        var address = AudioProcesses.address(kAudioDevicePropertyDeviceUID)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value?.takeRetainedValue() as String?
+    }
+
     private static let system = AudioObjectID(kAudioObjectSystemObject)
     private static let mainElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMain)
 
@@ -137,8 +148,8 @@ final class AudioOutputMonitor: ObservableObject {
               // Apps that listen to the sound make temporary devices of their own. The visualizer's
               // is private, but Cutout still sees it, being the app that made it.
               name != SystemAudioTap.deviceName,
-              !name.hasPrefix(AppAudioTap.deviceNamePrefix),
-              let uid = AppAudioRouter.uid(of: id),
+              !name.hasPrefix(Self.cutoutDevicePrefix),
+              let uid = Self.uid(of: id),
               !name.hasPrefix("CADefaultDeviceAggregate") else { return nil }
 
         let transport = uint32(id, kAudioDevicePropertyTransportType) ?? 0

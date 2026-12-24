@@ -1,0 +1,5 @@
+Cutout/Views/Shared/IslandControlButtonStyle.swift
+Cutout/Views/Shared/ScrollSwipeCatcher.swift
+Cutout/Views/Music/MusicVolumeControl.swift
+Cutout/Managers/Music/AudioProcesses.swift
+Cutout/Managers/Music/RecorderGuard.swift

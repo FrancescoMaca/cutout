@@ -74,6 +74,9 @@ protocol CutoutAddon: NSObjectProtocol {
     /// whenever the place that shows it redraws, so it should be cheap to make: keep state in
     /// objects the add-on owns, not in the view.
     @objc optional func view(for id: String) -> Any?
+    /// The same for a slot that is placed in a particular context, such as the player on screen.
+    /// What the context holds is described with the slot.
+    @objc optional func view(for id: String, context: [String: Any]) -> Any?
 }
 
 /// What an add-on can put in the island. A contribution is a dictionary with a "slot", an "id" that
@@ -98,6 +101,12 @@ enum AddonContribution {
     static let toast = "toast"
     static let menuItem = "menu.item"
     static let quickToggle = "quick.toggle"
+    /// A row under the music page's volume slider for the player on screen.
+    /// Context: "player" (String), "playerName" (String), "icon" (NSImage?), "tint" (Color).
+    static let musicVolume = "music.volume"
+    /// Menu items in the music page's output menu for the player on screen.
+    /// Context: "player", "playerName", and "devices" ([[String: String]] with uid, name).
+    static let musicOutput = "music.output"
 }
 
 /// How an add-on describes its settings page. A page is an array of sections:

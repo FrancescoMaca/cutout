@@ -58,7 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         performanceRun?.cancel()
         environment.addons.stopAll()
         environment.stopFeatures()
-        environment.appAudio.shutDown()
         environment.music.stop()
         environment.agents.stop()
         environment.focus.stop()

@@ -19,6 +19,9 @@ struct AddonsSettingsPage: View {
             if addons.restartNeeded {
                 SettingsSection {
                     SettingsNoticeRow(message: "An add-on was updated. It runs its old version until Cutout is opened again.")
+                    SettingsRow("Restart Cutout", detail: "Opens it again with the new version.") {
+                        Button("Restart Now") { addons.relaunch() }
+                    }
                 }
             }
             if let message = addons.message {

@@ -202,6 +202,12 @@ final class AddonManager: ObservableObject {
         running[contribution.addonID]?.addon.view?(for: contribution.contributionID) as? AnyView ?? AnyView(EmptyView())
     }
 
+    /// The view for a contribution placed in a context.
+    func view(for contribution: Contribution, context: [String: Any]) -> AnyView {
+        running[contribution.addonID]?.addon.view?(for: contribution.contributionID, context: context) as? AnyView
+            ?? AnyView(EmptyView())
+    }
+
     /// Rebuilds what is shown from what is running: the island's menu pages and the slots of other pages.
     private func publishContributions() {
         contributions = installed.flatMap { running[$0.id]?.contributions ?? [] }
@@ -247,8 +253,9 @@ final class AddonManager: ObservableObject {
 
     @discardableResult
     private func load(_ url: URL) throws -> Installed {
-        guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier,
-              let info = bundle.infoDictionary else { throw LoadError.unreadable }
+        // Read from the file: Bundle keeps what it read the first time for a path, which after an
+        // update in place is the old version's.
+        guard let info = Self.info(at: url), let id = info["CFBundleIdentifier"] as? String else { throw LoadError.unreadable }
         let api = info["CutoutAddonAPIVersion"] as? Int ?? 0
         guard api == AddonAPI.version else { throw LoadError.wrongAPI(api) }
         guard Self.isTrusted(url) else { throw LoadError.untrusted }
@@ -256,6 +263,7 @@ final class AddonManager: ObservableObject {
         let version = info["CFBundleShortVersionString"] as? String ?? "1"
         var schema: [[String: Any]] = []
         if running[id] == nil {
+            guard let bundle = Bundle(url: url) else { throw LoadError.unreadable }
             try bundle.loadAndReturnError()
             guard let type = bundle.principalClass as? NSObject.Type else { throw LoadError.noClass }
             guard let addon = type.init() as? CutoutAddon else { throw LoadError.notAnAddon }
@@ -280,6 +288,20 @@ final class AddonManager: ObservableObject {
         installed.append(entry)
         publishContributions()
         return entry
+    }
+
+    nonisolated private static func info(at bundle: URL) -> [String: Any]? {
+        NSDictionary(contentsOf: bundle.appendingPathComponent("Contents/Info.plist")) as? [String: Any]
+    }
+
+    /// Opens Cutout again, which is how an updated add-on's new code gets in.
+    func relaunch() {
+        let path = Bundle.main.bundlePath
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "sleep 1; /usr/bin/open -n \"$0\"", path]
+        try? process.run()
+        NSApp.terminate(nil)
     }
 
     private func sortInstalled() {
@@ -419,7 +441,7 @@ final class AddonManager: ObservableObject {
         try await Task.detached { try Self.unzip(zip, to: stage) }.value
         let found = (try? FileManager.default.contentsOfDirectory(at: stage, includingPropertiesForKeys: nil)) ?? []
         guard let bundle = found.first(where: { $0.pathExtension == AddonAPI.bundleExtension }) else { throw InstallError.empty }
-        guard let newID = Bundle(url: bundle)?.bundleIdentifier else { throw LoadError.unreadable }
+        guard let newID = Self.info(at: bundle)?["CFBundleIdentifier"] as? String else { throw LoadError.unreadable }
         if let id, id != newID { throw InstallError.mismatch }
         guard Self.isTrusted(bundle) else { throw LoadError.untrusted }
 
