@@ -125,6 +125,12 @@ struct AddonSettingsPage: View {
                         }
                     }
                     .foregroundStyle(armsRemoval ? Color.red : Color.primary)
+                    .task(id: armsRemoval) {
+                        // Armed for three seconds, then back to "Remove Add-on".
+                        guard armsRemoval else { return }
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        if !Task.isCancelled { armsRemoval = false }
+                    }
                     .addonRemovalSheet($removalPrompt, name: addon.name) { erase in
                         addons.remove(addon.id, eraseData: erase)
                     }

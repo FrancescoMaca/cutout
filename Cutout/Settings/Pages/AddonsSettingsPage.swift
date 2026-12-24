@@ -80,6 +80,12 @@ struct AddonsSettingsPage: View {
             }
         }
         .onAppear { addons.refreshCatalog() }
+        .task(id: armedRemoval) {
+            // Armed for three seconds, then back to "Remove".
+            guard armedRemoval != nil else { return }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if !Task.isCancelled { armedRemoval = nil }
+        }
         .addonRemovalSheet($removalPrompt, name: removalTarget?.name ?? "Add-on") { erase in
             if let target = removalTarget { addons.remove(target.id, eraseData: erase) }
             removalTarget = nil
