@@ -343,8 +343,13 @@ final class AddonManager: ObservableObject {
         Task {
             do {
                 // Always asks again: GitHub lets the list be cached for minutes, which hides a new add-on.
+                // GitHub's servers keep a copy for five minutes too, so each ask carries a new number to skip it.
+                var address = URLComponents(url: url, resolvingAgainstBaseURL: false)
+                if url.scheme != "file" {
+                    address?.queryItems = [URLQueryItem(name: "t", value: "\(Int(Date().timeIntervalSince1970))")]
+                }
                 let (data, response) = try await URLSession.shared.data(for: URLRequest(
-                    url: url, cachePolicy: .reloadIgnoringLocalCacheData))
+                    url: address?.url ?? url, cachePolicy: .reloadIgnoringLocalCacheData))
                 if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                     throw URLError(.badServerResponse)
                 }
