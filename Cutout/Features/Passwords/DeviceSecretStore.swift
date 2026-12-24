@@ -16,16 +16,17 @@ nonisolated enum DeviceSecretStore {
     }
 
     /// Asks the Mac to confirm it's you, with Touch ID or the password.
-    static func confirmUser(reason: String) async throws {
-        let context = LAContext()
+    static func confirmUser(reason: String, context: LAContext = LAContext(),
+                            policy: LAPolicy = .deviceOwnerAuthentication) async throws {
         var availability: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &availability) else {
+        guard context.canEvaluatePolicy(policy, error: &availability) else {
             throw VaultError.message("This Mac can't confirm it's you. Set a login password in System Settings first.")
         }
         do {
-            let confirmed = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            let confirmed = try await context.evaluatePolicy(policy, localizedReason: reason)
             guard confirmed else { throw VaultError.cancelled }
         } catch let failure as LAError {
+            NSLog("CutoutVault LA error \(failure.code.rawValue): \(failure.localizedDescription)")
             switch failure.code {
             case .userCancel, .appCancel, .systemCancel:
                 throw VaultError.cancelled
@@ -71,8 +72,9 @@ nonisolated enum DeviceSecretStore {
         return data
     }
 
-    static func unlock(reason: String) async throws -> Data {
-        try await confirmUser(reason: reason)
+    static func unlock(reason: String, context: LAContext = LAContext(),
+                       policy: LAPolicy = .deviceOwnerAuthentication) async throws -> Data {
+        try await confirmUser(reason: reason, context: context, policy: policy)
         return try read()
     }
 

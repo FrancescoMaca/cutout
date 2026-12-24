@@ -40,7 +40,8 @@ final class NotchWindowController {
     private var hostingController: NSViewController?
     private var dragRepin: Task<Void, Never>?
     /// Nil if this version of macOS can't do it, or if it hid the island.
-    private var pinnedSpace = PinnedSpace()
+    /// Shared with Spotlight, so its window can sit in the same space (and above the island).
+    private(set) var pinnedSpace = PinnedSpace()
     private var screenLock: ScreenLockMonitor?
     private var lockTransition: Task<Void, Never>?
     private var videoMonitor: FullScreenVideoMonitor?

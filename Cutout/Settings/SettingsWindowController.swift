@@ -112,8 +112,15 @@ final class SettingsWindowController: NSObject {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        // No toolbar, not even an empty one: on macOS 26 a window with a toolbar gets much
-        // rounder corners than a plain one such as Terminal's.
+        // An empty toolbar on purpose: on macOS 26 a window with one gets the large corners of
+        // System Settings, which the sidebar's glass is cut to sit inside. Without it the window's
+        // own corner is tighter than the glass's and the glass pokes out of it.
+        if #available(macOS 26.0, *) {
+            let toolbar = NSToolbar(identifier: "CutoutSettingsToolbar")
+            toolbar.showsBaselineSeparator = false
+            window.toolbar = toolbar
+            window.toolbarStyle = .unified
+        }
         window.isReleasedWhenClosed = false
         window.contentMinSize = Self.minimumSize
         window.setContentSize(Self.windowSize)

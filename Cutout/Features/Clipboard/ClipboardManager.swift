@@ -145,12 +145,6 @@ final class ClipboardManager: ObservableObject {
     private func poll() {
         guard pasteboard.changeCount != lastChangeCount else { return }
 
-        // Nothing copied while working in the password vault is ever recorded.
-        if NSApp.keyWindow is VaultWindow {
-            SecureClipboard.shared.protectCurrentContents()
-            lastChangeCount = pasteboard.changeCount
-            return
-        }
         lastChangeCount = pasteboard.changeCount
 
         guard !isPaused, var item = readPasteboard() else { return }

@@ -1,3 +1,4 @@
+import LocalAuthentication
 import AppKit
 import Combine
 
@@ -292,7 +293,7 @@ final class VaultManager: ObservableObject {
             do {
                 if touchID {
                     activity = .confirmingUser
-                    try await DeviceSecretStore.confirmUser(reason: "Set up Passwords on this Mac.")
+                    try await DeviceSecretStore.confirmUser(reason: "set up Passwords on this Mac")
                     try checkStillWanted(started, token)
                     deviceSecret = try DeviceSecretStore.create()
                 }
@@ -384,7 +385,7 @@ final class VaultManager: ObservableObject {
             case .device:
                 guard envelope.device != nil else { throw VaultError.message("This vault can't be opened with Touch ID.") }
                 activity = .confirmingUser
-                unlock = .device(secret: try await DeviceSecretStore.unlock(reason: "Unlock your passwords."))
+                unlock = .device(secret: try await DeviceSecretStore.unlock(reason: "unlock your passwords"))
             case .securityKey:
                 guard let record = envelope.securityKey else {
                     throw VaultError.message("This vault has no YubiKey added.")
@@ -495,7 +496,7 @@ final class VaultManager: ObservableObject {
         guard let current = vault else { throw VaultError.message("Unlock the vault first.") }
         try await perform { started, token in
             activity = .confirmingUser
-            try await DeviceSecretStore.confirmUser(reason: "Use Touch ID to unlock your passwords on this Mac.")
+            try await DeviceSecretStore.confirmUser(reason: "unlock your passwords on this Mac")
             try checkStillWanted(started, token)
             let secret = try DeviceSecretStore.create()
             do {

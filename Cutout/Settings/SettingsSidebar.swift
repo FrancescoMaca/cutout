@@ -151,8 +151,11 @@ private struct SettingsIcon: View {
 /// A rounded pane of glass with a soft tint that fades from blue at the top to teal below.
 private struct SidebarGlass: View {
     /// The window's own corner less the 8 points the glass sits inside it, so that the two curves
-    /// run side by side.
-    static let radius: CGFloat = 9
+    /// run side by side. macOS 26 windows are much rounder (about 26), as in System Settings.
+    static let radius: CGFloat = {
+        if #available(macOS 26.0, *) { return 20 }
+        return 9
+    }()
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency

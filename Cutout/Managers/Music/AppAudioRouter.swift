@@ -53,6 +53,7 @@ final class AppAudioRouter: ObservableObject {
     private var idleCheck: Task<Void, Never>?
     private var listener: AudioObjectPropertyListenerBlock?
     private var wakeObserver: NSObjectProtocol?
+    private var recorderObservers: [NSObjectProtocol] = []
     private var watchedProcesses: Set<AudioObjectID> = []
     private var isAsking = false
     private let controlQueue = DispatchQueue(label: "com.swondi.cutout.app-audio-control")
@@ -139,7 +140,7 @@ final class AppAudioRouter: ObservableObject {
             // At full volume on the output it would use anyway, there is nothing to do.
             let changesSomething = route.volume < 0.999 || uid != defaultUID
 
-            guard !route.isDefault, changesSomething, isRecent, !processes.isEmpty, let uid else {
+            guard !route.isDefault, changesSomething, isRecent, !RecorderGuard.isActive, !processes.isEmpty, let uid else {
                 stopTap(app)
                 continue
             }
@@ -228,6 +229,7 @@ final class AppAudioRouter: ObservableObject {
             AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, listener)
         }
         watch(processes: AudioProcesses.all())
+        recorderObservers = RecorderGuard.observe { [weak self] in self?.reconcile() }
 
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main

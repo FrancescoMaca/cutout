@@ -21,12 +21,25 @@ final class AudioLevelMonitor: ObservableObject {
     private var wantsAudio = false
     private var stopTask: Task<Void, Never>?
     private var outputListener: AudioObjectPropertyListenerBlock?
+    private var recorderObservers: [NSObjectProtocol] = []
+
+    private func watchRecorders() {
+        guard recorderObservers.isEmpty else { return }
+        recorderObservers = RecorderGuard.observe { [weak self] in
+            guard let self else { return }
+            self.setActive(self.wantsAudio)
+        }
+    }
 
     func setActive(_ active: Bool) {
         stopTask?.cancel()
         wantsAudio = active
+        watchRecorders()
 
-        if active {
+        if active && RecorderGuard.isActive {
+            // A recorder is open, so the Mac's sound is left alone and the bars use the stock animation.
+            stopTap()
+        } else if active {
             if tap == nil { startTap() }
         } else if tap != nil {
             // Short gaps between songs should not tear the tap down.

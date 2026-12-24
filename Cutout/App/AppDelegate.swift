@@ -13,6 +13,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var startupTask: Task<Void, Never>?
     private var performanceRun: Task<Void, Never>?
 
+    /// Opening Cutout again from Finder or Spotlight opens its settings. The island's own panel
+    /// always counts as a visible window, so that flag says nothing here.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        environment.openSettings()
+        return false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
@@ -25,7 +32,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment.music.start()
         environment.network.start()
         environment.startFeatures()
-        environment.spotlight.attach(screen: { [weak self] in self?.windowController.currentScreen() })
+        environment.spotlight.attach(
+            screen: { [weak self] in self?.windowController.currentScreen() },
+            pinnedSpace: { [weak self] in self?.windowController.pinnedSpace }
+        )
         environment.spotlight.start()
 
         // These two touch private system services, so give the window a moment first.
@@ -37,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             self.environment.brightness.start()
+            await DefaultApps.reapply(self.environment.settings.defaultAppRules)
         }
 
         performanceRun = PerformanceRun.startIfRequested(environment: environment, model: model)

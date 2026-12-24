@@ -5,6 +5,7 @@ struct PasswordsSettingsPage: View {
     @ObservedObject var vault: VaultManager
     let openVault: () -> Void
     @State private var errorText: String?
+    @State private var armsErase = false
 
     init(settings: SettingsManager, vault: VaultManager, openVault: @escaping () -> Void) {
         self.settings = settings
@@ -20,12 +21,19 @@ struct PasswordsSettingsPage: View {
                         if vault.phase == .unlocked {
                             Button("Lock Now") { vault.lock() }
                         }
-                        Button(vault.phase == .noVault ? "Set Up…" : "Open…", action: openVault)
+                        Button(vault.phase == .noVault ? "Set Up…" : "Open in Island", action: openVault)
                     }
                 }
                 if vault.phase != .noVault {
                     SettingsRow("Encrypted Backup", detail: "Opens with Touch ID on this Mac or your YubiKey.") {
                         Button("Export…", action: export)
+                    }
+                }
+                if vault.phase != .noVault {
+                    SettingsRow("Erase Vault", detail: armsErase
+                                ? "The encrypted files move to the Trash. Click again to confirm."
+                                : "Moves the vault to the Trash. There's no recovery without a backup.") {
+                        Button(armsErase ? "Erase Now" : "Erase…", role: .destructive, action: erase)
                     }
                 }
                 if let errorText {
@@ -55,7 +63,7 @@ struct PasswordsSettingsPage: View {
                 SettingsToggle(.passwordsInIsland, symbol: IslandTab.passwords.symbolName,
                                isOn: $settings.enablePasswords)
             } footer: {
-                SettingsFooter("Change how it unlocks from the options menu in the Passwords window.")
+                SettingsFooter("Change how it unlocks from Ways to Unlock, in the popped-out Passwords page.")
             }
         }
         .onAppear { vault.refresh() }
@@ -79,6 +87,24 @@ struct PasswordsSettingsPage: View {
 
     private var statusSymbol: String {
         vault.phase == .unlocked ? "lock.open.fill" : "lock.fill"
+    }
+
+    private func erase() {
+        errorText = nil
+        guard armsErase else {
+            armsErase = true
+            Task {
+                try? await Task.sleep(for: .seconds(4))
+                armsErase = false
+            }
+            return
+        }
+        armsErase = false
+        do {
+            try vault.eraseVault()
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 
     private func export() {

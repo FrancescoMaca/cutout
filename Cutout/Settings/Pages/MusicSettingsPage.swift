@@ -25,13 +25,28 @@ struct MusicSettingsPage: View {
                                range: 1...5, step: 0.5,
                                text: String(format: "%.1f s", settings.musicPreviewDuration))
                 SettingsToggle(.spotifyShuffle, isOn: $settings.enableSpotifyAppleScriptControl)
-                if LyricsTranslation.isAvailable {
+                if LyricsTranslation.isAvailable || settings.lyricsEngine == "gemini" {
                     SettingsPicker(.lyricsTranslation, selection: $settings.lyricsTranslation) {
                         Text("Off").tag("")
                         Divider()
                         ForEach(LyricsTranslation.languages, id: \.code) { language in
                             Text(language.name).tag(language.code)
                         }
+                    }
+                }
+                if !settings.lyricsTranslation.isEmpty {
+                    SettingsRow("Translate With", detail: settings.lyricsEngine == "gemini"
+                                ? "The lyrics are sent to the endpoint below."
+                                : "Runs on your Mac. Nothing is sent anywhere.") {
+                        Picker("Translate With", selection: $settings.lyricsEngine) {
+                            if LyricsTranslation.isAvailable { Text("This Mac").tag("apple") }
+                            Text("Gemini API").tag("gemini")
+                        }
+                        .labelsHidden()
+                        .frame(width: 140)
+                    }
+                    if settings.lyricsEngine == "gemini" {
+                        GeminiSettingsRows(settings: settings)
                     }
                 }
             }
@@ -72,6 +87,43 @@ struct MusicSettingsPage: View {
                         .fixedSize()
                 }
             }
+        }
+    }
+}
+
+/// The endpoint, model and key for translating lyrics with Gemini. The key is kept in the Keychain.
+private struct GeminiSettingsRows: View {
+    @ObservedObject var settings: SettingsManager
+    @State private var key = GeminiKeyStore.load()
+
+    var body: some View {
+        SettingsRow("Endpoint", detail: "Any OpenAI-compatible URL, such as a local CLIProxyAPI.") {
+            TextField("Endpoint", text: $settings.geminiEndpoint)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .frame(width: 220)
+        }
+        SettingsRow("Model") {
+            TextField("Model", text: $settings.geminiModel)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .frame(width: 220)
+        }
+        SettingsRow("API Key") {
+            SecureField("API Key", text: $key)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 220)
+                // Half a second after the last keystroke, so typing or pasting the key
+                // sends one request and not one per character.
+                .task(id: key) {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    guard !Task.isCancelled, key.trimmingCharacters(in: .whitespacesAndNewlines) != GeminiKeyStore.load() else { return }
+                    GeminiKeyStore.save(key)
+                    settings.geminiKeyVersion += 1
+                }
         }
     }
 }

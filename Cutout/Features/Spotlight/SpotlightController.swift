@@ -23,6 +23,7 @@ final class SpotlightController {
     private let hotKey = GlobalHotKey()
     private var panel: NotchPanel?
     private var screen: (() -> NSScreen?)?
+    private var pinnedSpace: (() -> PinnedSpace?)?
     private var cancellables = Set<AnyCancellable>()
     private var observers: [NSObjectProtocol] = []
     private var keyMonitor: Any?
@@ -38,8 +39,9 @@ final class SpotlightController {
     }
 
     /// The screen to open on: the one with the island.
-    func attach(screen: @escaping () -> NSScreen?) {
+    func attach(screen: @escaping () -> NSScreen?, pinnedSpace: @escaping () -> PinnedSpace? = { nil }) {
         self.screen = screen
+        self.pinnedSpace = pinnedSpace
     }
 
     func start() {
@@ -108,6 +110,9 @@ final class SpotlightController {
                               width: size.width, height: size.height), display: true)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
+        // The island lives in its own space above the desktops. Joining it lets the window level
+        // put the search above the island instead of below it.
+        pinnedSpace?()?.pin(panel)
         panel.makeKey()
         watchKeys()
         state.content = 1
@@ -212,7 +217,9 @@ final class SpotlightController {
         } else if reveal && result.isLocal {
             NSWorkspace.shared.activateFileViewerSelecting([result.url])
         } else {
-            NSWorkspace.shared.open(result.url)
+            // The asynchronous call: the plain `open` waits for the app to finish launching, which for a
+            // heavy app is long enough to freeze the fade-out and leave the search on screen.
+            NSWorkspace.shared.open(result.url, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
         }
     }
 

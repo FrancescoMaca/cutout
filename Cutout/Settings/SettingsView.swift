@@ -76,6 +76,8 @@ struct SettingsView: View {
             SpotlightSettingsPage(settings: settings)
         case .features:
             FeaturesSettingsPage(settings: settings)
+        case .defaultApps:
+            DefaultAppsSettingsPage(settings: settings)
         case .passwords:
             PasswordsSettingsPage(settings: settings, vault: vault, openVault: openVault)
         case .weather:

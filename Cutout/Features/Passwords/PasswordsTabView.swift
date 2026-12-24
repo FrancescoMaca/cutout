@@ -1,173 +1,152 @@
 import SwiftUI
 import AppKit
 
-/// The vault in the island: find a login and copy it. Passwords and notes are never shown here,
-/// and unlocking happens in the vault window.
+/// The color the vault uses where Apple's apps use blue.
+enum VaultStyle {
+    static let accent = Color(red: 0.96, green: 0.58, blue: 0.24)
+    static let accentSoft = Color(red: 0.96, green: 0.58, blue: 0.24).opacity(0.2)
+    static let card = Color.white.opacity(0.07)
+    static let line = Color.white.opacity(0.09)
+}
+
+/// The vault in the island. Locked, it asks to be opened. Unlocked, it lists logins beside their
+/// details, and pops out into sidebar, list and details with room to edit.
 struct PasswordsTabView: View {
     @ObservedObject var manager: VaultManager
-    let model: IslandModel
-    @State private var query = ""
-    @State private var confirmation: String?
-    @FocusState private var searchFocused: Bool
+    @ObservedObject var model: IslandModel
 
     init(manager: VaultManager, model: IslandModel) {
         self.manager = manager
         self.model = model
     }
 
-    private static let margin: CGFloat = 18
-
-    private var results: [VaultItem] {
-        manager.items.filter { $0.matches(query) }
-    }
-
     var body: some View {
         Group {
             switch manager.phase {
             case .noVault:
-                gate(symbol: "key.fill", title: "No password vault yet",
-                     detail: "Unlock with Touch ID or a YubiKey.",
-                     action: "Set Up…")
+                ScrollView(showsIndicators: false) {
+                    VaultSetupView(manager: manager)
+                }
             case .locked:
-                gate(symbol: "lock.fill", title: "Passwords are locked",
-                     detail: "Confirm it's you to open them.",
-                     action: "Unlock…")
+                VaultLockedGate(manager: manager)
             case .unlocked:
-                unlocked
+                VaultBrowserPane(manager: manager, model: model)
             }
         }
-        .padding(.horizontal, Self.margin)
+        .environment(\.colorScheme, .dark)
+        .tint(VaultStyle.accent)
+        .padding(.horizontal, 18)
         .padding(.top, 8)
         .padding(.bottom, 14)
-        .onChange(of: searchFocused) { _, isFocused in
-            model.holdOpen = isFocused
-            if isFocused { manager.noteActivity() }
+        .onChange(of: manager.phase, initial: true) { _, phase in
+            switch phase {
+            case .noVault: model.setVaultPoppedOut(true)
+            case .locked: model.setVaultPoppedOut(false)
+            case .unlocked: break
+            }
         }
-        .onChange(of: query) { _, _ in manager.noteActivity() }
+        .simultaneousGesture(TapGesture().onEnded { manager.noteActivity() })
         .onAppear { manager.refresh() }
     }
+}
 
-    private func gate(symbol: String, title: String, detail: String, action: String) -> some View {
-        VStack(spacing: 8) {
-            PanelEmptyState(symbolName: symbol, title: title, detail: detail)
-                .fixedSize(horizontal: false, vertical: true)
-            PanelChip(title: action, isSelected: true, action: openWindow)
+/// Shown while the vault is locked: one button for each way in.
+private struct VaultLockedGate: View {
+    @ObservedObject var manager: VaultManager
+    @State private var errorText: String?
+    @State private var armsRestore = false
+
+    var body: some View {
+        VStack(spacing: 9) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.4))
+            Text("Passwords are locked")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+            Text(detail)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.45))
+                .multilineTextAlignment(.center)
+
+            if let problem = manager.fileProblem { VaultMessage(text: problem) }
+            if let errorText { VaultMessage(text: errorText) }
+            if manager.fileProblem != nil || errorText != nil, manager.hasPreviousCopy {
+                Button(armsRestore ? "Tap again to restore" : "Restore Previous Copy") {
+                    if armsRestore {
+                        armsRestore = false
+                        run { try manager.restorePreviousCopy() }
+                    } else {
+                        armsRestore = true
+                    }
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 11.5))
+            }
+
+            VaultKeyPrompt(manager: manager)
+                .frame(maxWidth: 320)
+
+            if !manager.isBusy {
+                HStack(spacing: 8) {
+                    if manager.hasDeviceUnlock {
+                        unlockButton("Unlock with Touch ID", symbol: "touchid", prominent: true) {
+                            unlock(.device)
+                        }
+                    }
+                    if manager.hasKeyUnlock {
+                        unlockButton("Unlock with YubiKey", symbol: "key.horizontal.fill",
+                                     prominent: !manager.hasDeviceUnlock) {
+                            unlock(.securityKey)
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var unlocked: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.white.opacity(0.45))
-                    TextField("Search passwords", text: $query)
-                        .textFieldStyle(.plain)
-                        .autocorrectionDisabled()
-                        .focused($searchFocused)
-                }
-                .font(.system(size: 12.5, weight: .medium))
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(.white.opacity(0.08), in: Capsule())
-
-                toolbarButton("macwindow", "Open the Passwords window", action: openWindow)
-                toolbarButton("lock.fill", "Lock the vault") { manager.lock() }
-            }
-
-            if results.isEmpty {
-                PanelEmptyState(symbolName: manager.items.isEmpty ? "key" : "magnifyingglass",
-                                title: manager.items.isEmpty ? "Your vault is empty" : "No matches")
-            } else {
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 6) {
-                        ForEach(results) { item in
-                            row(item)
-                        }
-                    }
-                }
-                .panelScrollClip()
-            }
-
-            if let confirmation {
-                Text(confirmation)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.green)
-                    .lineLimit(1)
-            }
+    private var detail: String {
+        switch (manager.hasDeviceUnlock, manager.hasKeyUnlock) {
+        case (true, true): return "Use Touch ID, or touch your YubiKey."
+        case (false, true): return "Plug in your YubiKey, then touch it."
+        default: return "Confirm it's you to open your passwords."
         }
     }
 
-    private func row(_ item: VaultItem) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: item.kind == .login ? "key.fill" : "note.text")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.6))
-                .frame(width: 22)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.displayTitle)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .lineLimit(1)
-                Text(item.kind == .login ? item.username : "Secure note")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-
-            if !item.username.isEmpty, item.kind == .login {
-                PanelIconButton(symbolName: "person.fill", label: "Copy username") {
-                    manager.copyUsername(item.id)
-                    confirm("Username copied")
-                }
-            }
-            if !item.password.isEmpty, item.kind == .login {
-                PanelIconButton(symbolName: "doc.on.doc.fill", label: "Copy password") {
-                    manager.copyPassword(item.id)
-                    confirm("Password copied. The clipboard clears shortly.")
-                }
-            }
-            if item.kind == .login, let url = item.websiteURL {
-                PanelIconButton(symbolName: "arrow.up.right", label: "Open website") {
-                    manager.noteActivity()
-                    NSWorkspace.shared.open(url)
-                    model.close()
-                }
-            }
-            if item.kind == .note {
-                PanelIconButton(symbolName: "macwindow", label: "Open in the Passwords window",
-                                action: openWindow)
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 44)
-        .panelCard()
-    }
-
-    private func toolbarButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+    private func unlockButton(_ title: String, symbol: String, prominent: Bool,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Label(title, systemImage: symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.75))
-                .frame(width: 32, height: 32)
-                .background(.white.opacity(0.08), in: Circle())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 30)
+                .background(prominent ? VaultStyle.accent : Color.white.opacity(0.12), in: Capsule())
         }
-        .buttonStyle(SubtleHoverButtonStyle(pressedScale: 0.92, hoverScale: 1.05, cornerRadius: 16))
-        .help(label)
-        .accessibilityLabel(label)
+        .buttonStyle(IslandControlButtonStyle(hoverScale: 1.04, hoverBackgroundOpacity: 0.04))
     }
 
-    private func openWindow() {
-        model.close()
-        model.environment.openVault()
+    private func run(_ action: () throws -> Void) {
+        errorText = nil
+        do {
+            try action()
+        } catch {
+            errorText = vaultErrorMessage(error)
+        }
     }
 
-    private func confirm(_ message: String) {
-        confirmation = message
+    private func unlock(_ method: VaultManager.UnlockMethod) {
+        guard !manager.isBusy else { return }
+        errorText = nil
         Task {
-            try? await Task.sleep(for: .seconds(2))
-            if confirmation == message { confirmation = nil }
+            do {
+                try await manager.unlock(with: method)
+            } catch {
+                errorText = vaultErrorMessage(error)
+            }
         }
     }
 }
+

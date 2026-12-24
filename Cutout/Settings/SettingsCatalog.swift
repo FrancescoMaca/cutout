@@ -28,6 +28,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case notifications
     case spotlight
     case features
+    case defaultApps
     case passwords
     case weather
     case agents
@@ -38,7 +39,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     static let groups: [SettingsCategoryGroup] = [
         SettingsCategoryGroup(title: "Island", categories: [.general, .customization, .idle]),
         SettingsCategoryGroup(title: "Activity", categories: [.music, .animations, .calls, .notifications]),
-        SettingsCategoryGroup(title: "Tools", categories: [.spotlight, .features, .passwords, .weather, .agents]),
+        SettingsCategoryGroup(title: "Tools", categories: [.spotlight, .features, .defaultApps, .passwords, .weather, .agents]),
         SettingsCategoryGroup(title: "Developer", categories: [.projects, .testing])
     ]
 
@@ -55,6 +56,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: return "Notifications"
         case .spotlight: return "Spotlight"
         case .features: return "Features"
+        case .defaultApps: return "Default Apps"
         case .passwords: return "Passwords"
         case .weather: return "Weather"
         case .agents: return "Agents"
@@ -75,6 +77,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: return .red
         case .spotlight: return .yellow
         case .features: return .blue
+        case .defaultApps: return Color(red: 0.93, green: 0.45, blue: 0.2)
         case .passwords: return .teal
         case .weather: return .cyan
         case .agents: return Color(white: 0.24)
@@ -94,6 +97,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: return "bell.badge.fill"
         case .spotlight: return "magnifyingglass"
         case .features: return "square.grid.2x2.fill"
+        case .defaultApps: return "doc.badge.gearshape.fill"
         case .passwords: return "key.fill"
         case .weather: return "cloud.sun.fill"
         case .agents: return "terminal.fill"

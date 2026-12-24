@@ -46,11 +46,18 @@ final class AppEnvironment {
     lazy var spotlight = SpotlightController(settings: settings)
 
     private lazy var settingsWindow = SettingsWindowController(environment: self)
-    private lazy var vaultWindow = VaultWindowController(manager: vault, settings: settings)
+    /// The island, set once it exists.
+    weak var island: IslandModel?
     private var cancellables = Set<AnyCancellable>()
 
+    /// Opens the island on the Passwords page.
     func openVault() {
-        vaultWindow.show()
+        guard let island else { return }
+        vault.refresh()
+        vault.noteActivity()
+        island.open(.passwords)
+        island.holdOpen = true
+        island.setVaultPoppedOut(vault.phase == .noVault)
     }
 
     func openSettings(highlighting setting: SettingID? = nil) {

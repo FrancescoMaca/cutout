@@ -39,10 +39,13 @@ struct LyricsView: View {
         }
     }
 
+    private var usesGemini: Bool { settings.lyricsEngine == "gemini" }
+
     private var translationKey: String? {
-        guard LyricsTranslation.isAvailable, !settings.lyricsTranslation.isEmpty,
+        guard usesGemini || LyricsTranslation.isAvailable, !settings.lyricsTranslation.isEmpty,
               store.query == query, !shownLines.isEmpty else { return nil }
-        return "\(query.title)|\(query.artist)|\(query.duration)|\(settings.lyricsTranslation)"
+        let engine = usesGemini ? "gemini:\(settings.geminiModel)" : "apple"
+        return "\(query.title)|\(query.artist)|\(query.duration)|\(settings.lyricsTranslation)|\(engine)"
     }
 
     private var translations: [Int: String] {
@@ -93,9 +96,15 @@ struct LyricsView: View {
             model.setReadingPin(true)
         }
         .onDisappear { model.setReadingPin(false) }
+        .modifier(GeminiTranslationHost(
+            key: usesGemini ? translationKey.flatMap { store.translations[$0] == nil ? "\($0)|\(settings.geminiKeyVersion)" : nil } : nil,
+            lines: shownLines, target: settings.lyricsTranslation,
+            endpoint: settings.geminiEndpoint, model: settings.geminiModel,
+            onDone: { key, lines in store.saveTranslation(lines, key: String(key.split(separator: "|", omittingEmptySubsequences: false).dropLast().joined(separator: "|"))) }
+        ))
         .modifier(LyricsTranslationHost(
             // Not again for a song that has been done.
-            key: translationKey.flatMap { store.translations[$0] == nil ? $0 : nil },
+            key: usesGemini ? nil : translationKey.flatMap { store.translations[$0] == nil ? $0 : nil },
             lines: shownLines, target: settings.lyricsTranslation, retry: store.downloadsFinished,
             onDone: { key, lines in store.saveTranslation(lines, key: key) },
             onNeedsDownload: { store.languageToDownload = $0 }

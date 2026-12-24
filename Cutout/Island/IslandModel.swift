@@ -38,6 +38,8 @@ final class IslandModel: ObservableObject {
 
     /// Set while a text field is in use, so the island does not close under the cursor.
     var holdOpen = false
+    /// The Passwords page widened into its full three-column layout.
+    @Published private(set) var vaultPoppedOut = false
     /// The pin button in the expanded header.
     @Published var isPinned = false
     /// The page that was pinned open when the island had to hide.
@@ -115,6 +117,7 @@ final class IslandModel: ObservableObject {
 
     init(environment: AppEnvironment) {
         self.environment = environment
+        environment.island = self
         bind()
         watchMouseDrags()
     }
@@ -258,6 +261,7 @@ final class IslandModel: ObservableObject {
         if next != .expanded {
             showsMusicVolume = false
             holdOpen = false
+            vaultPoppedOut = false
             isPinned = false
             pinnedForReading = false
             isDropTargeted = false
@@ -555,6 +559,14 @@ final class IslandModel: ObservableObject {
         if !isPointerInside { scheduleClose(after: 2.0) }
     }
 
+    /// Widens the Passwords page into sidebar, list and details, or folds it back.
+    func setVaultPoppedOut(_ value: Bool) {
+        guard value != vaultPoppedOut else { return }
+        lastResize = Date()
+        if value { holdOpen = true }
+        withAnimation(Self.spring) { vaultPoppedOut = value }
+    }
+
     func close() {
         sequence?.cancel()
         closeTask?.cancel()
@@ -564,6 +576,7 @@ final class IslandModel: ObservableObject {
     func select(_ tab: IslandTab) {
         guard tab != selectedTab else { return }
         holdOpen = false
+        vaultPoppedOut = false
         showsMusicVolume = false
         if showsMirror { setMirror(false) }
         showsLyrics = false

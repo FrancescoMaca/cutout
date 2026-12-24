@@ -70,7 +70,7 @@ struct IslandLayout {
     private static let lyricsStripWidth: CGFloat = 370
     static let prompterReadingSize = CGSize(width: 580, height: 350)
     /// Big enough for the largest page plus its shadow. Clicks pass through the empty parts.
-    static let windowSize = CGSize(width: 760, height: 460)
+    static let windowSize = CGSize(width: 820, height: 460)
 
     var mode: IslandMode
     let closedHeight: CGFloat
@@ -97,6 +97,8 @@ struct IslandLayout {
     /// Whether the call is a Discord channel with controls, which need more room.
     let discordCard: DiscordCardSize
     let isReadingPrompt: Bool
+    /// The Passwords page opened out into its full layout.
+    let vaultPoppedOut: Bool
     let isTucked: Bool
     let hasHardwareNotch: Bool
     let notchOverhang: CGFloat
@@ -194,7 +196,8 @@ struct IslandLayout {
         case .shelf:
             let files = 52 + ShelfMetrics.pageFilesHeight(rows: shelfRowsSetting)
             return CGSize(width: 520, height: hasShelfReport ? 330 : max(188, files))
-        case .clipboard, .passwords: return CGSize(width: 560, height: 316)
+        case .clipboard: return CGSize(width: 560, height: 316)
+        case .passwords: return vaultPoppedOut ? CGSize(width: 720, height: 346) : CGSize(width: 560, height: 316)
         case .prompter: return isReadingPrompt ? Self.prompterReadingSize : CGSize(width: 540, height: 270)
         case .settings: return CGSize(width: 500, height: 252)
         case .screenshots: return CGSize(width: 580, height: 188)

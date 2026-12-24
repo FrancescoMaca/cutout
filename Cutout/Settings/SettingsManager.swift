@@ -138,6 +138,28 @@ final class SettingsManager: ObservableObject {
     @Published var lyricsTranslation: String = SettingsManager.value("lyricsTranslation", "") {
         didSet { save(lyricsTranslation, "lyricsTranslation") }
     }
+    /// Which app opens which file extension, chosen under Default Apps.
+    @Published var defaultAppRules: [DefaultAppRule] = {
+        (SettingsManager.store.data(forKey: "defaultAppRules")).flatMap { try? JSONDecoder().decode([DefaultAppRule].self, from: $0) } ?? []
+    }() {
+        didSet { if let data = try? JSONEncoder().encode(defaultAppRules) { save(data, "defaultAppRules") } }
+    }
+    /// Extensions added by hand, beside the built-in categories.
+    @Published var defaultAppListed: [String] = SettingsManager.value("defaultAppListed", [String]()) {
+        didSet { save(defaultAppListed, "defaultAppListed") }
+    }
+    /// What translates the lyrics: "apple" (on this Mac) or "gemini" (an OpenAI-compatible endpoint).
+    @Published var lyricsEngine: String = SettingsManager.value("lyricsEngine", "apple") {
+        didSet { save(lyricsEngine, "lyricsEngine") }
+    }
+    @Published var geminiEndpoint: String = SettingsManager.value("geminiEndpoint", GeminiTranslator.defaultEndpoint) {
+        didSet { save(geminiEndpoint, "geminiEndpoint") }
+    }
+    @Published var geminiModel: String = SettingsManager.value("geminiModel", GeminiTranslator.defaultModel) {
+        didSet { save(geminiModel, "geminiModel") }
+    }
+    /// Bumped when the API key is saved, so a translation that failed for want of it is tried again.
+    @Published var geminiKeyVersion = 0
     @Published var enableSpotifyAppleScriptControl: Bool = SettingsManager.value("spotifyAppleScript", false) {
         didSet { save(enableSpotifyAppleScriptControl, "spotifyAppleScript") }
     }

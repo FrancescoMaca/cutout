@@ -2,24 +2,6 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-/// Picks the right screen for the vault's state. Each screen is thrown away when the state
-/// changes, so locking also discards anything half-typed or on show.
-struct VaultRootView: View {
-    @ObservedObject var manager: VaultManager
-    let settings: SettingsManager
-
-    var body: some View {
-        Group {
-            switch manager.phase {
-            case .noVault: VaultSetupView(manager: manager)
-            case .locked: VaultUnlockView(manager: manager)
-            case .unlocked: VaultBrowserView(manager: manager)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
 /// An error worth showing. Cancelling isn't one.
 func vaultErrorMessage(_ error: Error) -> String? {
     if error as? SecurityKeyError == .cancelled || error as? VaultError == .cancelled { return nil }
@@ -58,7 +40,7 @@ struct VaultKeyPrompt: View {
 /// The rounded colored tile the Settings window uses for its icons, at hero size.
 struct VaultHeroIcon: View {
     let symbol: String
-    var color: Color = .teal
+    var color: Color = VaultStyle.accent
 
     var body: some View {
         Image(systemName: symbol)
@@ -274,102 +256,6 @@ struct VaultSetupView: View {
                 try await manager.restore(backup)
             } catch {
                 backupProblem = vaultErrorMessage(error)
-            }
-        }
-    }
-}
-
-// MARK: - Unlock
-
-struct VaultUnlockView: View {
-    @ObservedObject var manager: VaultManager
-    @State private var errorText: String?
-    @State private var confirmsErase = false
-    @State private var confirmsRestore = false
-    @State private var didAutoPrompt = false
-
-    init(manager: VaultManager) {
-        self.manager = manager
-    }
-
-    var body: some View {
-        VaultGate(symbol: "lock.fill", title: "Passwords Are Locked", detail: detail) {
-            if let problem = manager.fileProblem { VaultMessage(text: problem) }
-            if let errorText { VaultMessage(text: errorText) }
-            if manager.fileProblem != nil || errorText != nil, manager.hasPreviousCopy {
-                Button("Restore Previous Copy…") { confirmsRestore = true }
-            }
-
-            VaultKeyPrompt(manager: manager)
-
-            if !manager.isBusy {
-                VStack(spacing: 10) {
-                    if manager.hasDeviceUnlock {
-                        Button { unlock(.device) } label: {
-                            Label("Unlock with Touch ID", systemImage: "touchid")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .controlSize(.large)
-                        .mainSettingsButton()
-                        .keyboardShortcut(.defaultAction)
-                    }
-                    if manager.hasKeyUnlock {
-                        Button { unlock(.securityKey) } label: {
-                            Label("Unlock with YubiKey", systemImage: "key.horizontal.fill")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .controlSize(.large)
-                    }
-                }
-                Button("Erase Vault…") { confirmsErase = true }
-                    .buttonStyle(.link)
-                    .font(.system(size: 12))
-                    .padding(.top, 8)
-            }
-        }
-        .onAppear {
-            // Opening the window is already asking for the passwords, so ask Touch ID straight away.
-            guard !didAutoPrompt, manager.hasDeviceUnlock, manager.fileProblem == nil else { return }
-            didAutoPrompt = true
-            unlock(.device)
-        }
-        .confirmationDialog("Erase this vault?", isPresented: $confirmsErase) {
-            Button("Move Vault to Trash", role: .destructive) { run { try manager.eraseVault() } }
-        } message: {
-            Text("The encrypted vault files move to the Trash. Empty the Trash to remove them completely.")
-        }
-        .confirmationDialog("Restore the previous copy?", isPresented: $confirmsRestore) {
-            Button("Restore Previous Copy") { run { try manager.restorePreviousCopy() } }
-        } message: {
-            Text("It may be missing your latest change. The current file is set aside, not deleted.")
-        }
-    }
-
-    private var detail: String {
-        switch (manager.hasDeviceUnlock, manager.hasKeyUnlock) {
-        case (true, true): return "Use Touch ID, or touch your YubiKey."
-        case (false, true): return "Plug in your YubiKey, then touch it."
-        default: return "Confirm it's you to open your vault."
-        }
-    }
-
-    private func run(_ action: () throws -> Void) {
-        errorText = nil
-        do {
-            try action()
-        } catch {
-            errorText = vaultErrorMessage(error)
-        }
-    }
-
-    private func unlock(_ method: VaultManager.UnlockMethod) {
-        guard !manager.isBusy else { return }
-        errorText = nil
-        Task {
-            do {
-                try await manager.unlock(with: method)
-            } catch {
-                errorText = vaultErrorMessage(error)
             }
         }
     }

@@ -3,7 +3,7 @@ import SwiftUI
 /// Which ways open the vault. It can have Touch ID, a YubiKey or both, but never neither.
 struct VaultAccessView: View {
     @ObservedObject var manager: VaultManager
-    @Environment(\.dismiss) private var dismiss
+    var done: () -> Void
     @State private var pin = ""
     @State private var errorText: String?
 
@@ -54,13 +54,13 @@ struct VaultAccessView: View {
 
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }
+                Button("Done", action: done)
                     .keyboardShortcut(.defaultAction)
                     .disabled(manager.isBusy)
             }
         }
-        .padding(22)
-        .frame(width: 420)
+        .padding(16)
+        .frame(maxWidth: 420)
         .task {
             while !Task.isCancelled {
                 if !manager.hasKeyUnlock { await manager.checkKey() }
