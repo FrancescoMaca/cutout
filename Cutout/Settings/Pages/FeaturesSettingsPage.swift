@@ -6,41 +6,6 @@ struct FeaturesSettingsPage: View {
 
     var body: some View {
         SettingsPage(SettingsCategory.features.title) {
-            SettingsSection("Clipboard") {
-                SettingsToggle(.clipboardHistory, isOn: $settings.enableClipboard)
-                SettingsStepper(setting: .historyLimit, value: $settings.clipboardLimit,
-                                range: 10...100, step: 10, text: "\(settings.clipboardLimit) Items")
-                    .disabled(!settings.enableClipboard)
-                    .help("Pinned items don't count toward the limit.")
-                SettingsToggle(.saveHistory, isOn: $settings.persistClipboard)
-                    .disabled(!settings.enableClipboard)
-            } footer: {
-                SettingsFooter("Saved history is stored unencrypted in your Library folder.")
-            }
-
-            SettingsSection("Sensitive Information") {
-                SettingsPicker(.sensitiveHandling, selection: $settings.sensitiveClipboardAction) {
-                    ForEach(SensitiveClipboardAction.allCases) { Text($0.title).tag($0) }
-                }
-                SettingsToggle(.sensitiveMask, isOn: $settings.hideSensitiveClipboard)
-                    .disabled(settings.sensitiveClipboardAction == .doNotSave)
-                SettingsPicker(.sensitiveExpiry, selection: $settings.sensitiveClipboardMinutes) {
-                    Text("Never").tag(0)
-                    Text("1 Minute").tag(1)
-                    Text("5 Minutes").tag(5)
-                    Text("15 Minutes").tag(15)
-                    Text("1 Hour").tag(60)
-                }
-                .disabled(settings.sensitiveClipboardAction == .doNotSave)
-                SettingsToggle(.sensitiveLock, isOn: $settings.clearSensitiveOnLock)
-                    .disabled(settings.sensitiveClipboardAction == .doNotSave)
-                SettingsToggle(.sensitiveWarning, isOn: $settings.warnWhenSensitiveSkipped)
-                    .disabled(settings.sensitiveClipboardAction == .keepInMemory)
-            } footer: {
-                SettingsFooter("Sensitive text stays in memory and never reaches disk. Detection is a best guess.")
-            }
-            .disabled(!settings.enableClipboard)
-
             SettingsSection("Shelf") {
                 SettingsPicker(.shelfRows, selection: $settings.shelfRows) {
                     Text("1 Row").tag(1)

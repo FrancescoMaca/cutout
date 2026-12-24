@@ -24,15 +24,20 @@ enum IslandMode: Equatable {
     case screenshot(ScreenshotItem)
     case timerDone
     case notification(IslandNotification)
-    /// Something that looked private was copied, and the settings say not to keep it.
-    case clipboardNotSaved
+    /// A notice from an add-on, by the key of its toast contribution.
+    case addonToast(String)
 
     var isToast: Bool {
         switch self {
-        case .device, .screenshot, .timerDone, .notification, .clipboardNotSaved: return true
+        case .device, .screenshot, .timerDone, .notification, .addonToast: return true
         default: return false
         }
     }
+}
+
+/// The room each add-on's toast needs below the notch row. Kept up to date by the add-on manager.
+enum AddonToastSizes {
+    static var sizes: [String: CGSize] = [:]
 }
 
 /// A page that an installed add-on adds to the island.
@@ -57,6 +62,7 @@ struct IslandTab: Hashable, Identifiable {
     static let music = IslandTab("music")
     static let timer = IslandTab("timer")
     static let shelf = IslandTab("shelf")
+    /// Brought by the Clipboard add-on, which keeps this name for it.
     static let clipboard = IslandTab("clipboard")
     static let passwords = IslandTab("passwords")
     static let prompter = IslandTab("prompter")
@@ -71,7 +77,7 @@ struct IslandTab: Hashable, Identifiable {
     static let customize = IslandTab("customize")
 
     private static let builtIn: [IslandTab] = [
-        .home, .music, .timer, .shelf, .clipboard, .passwords, .prompter, .settings, .screenshots,
+        .home, .music, .timer, .shelf, .passwords, .prompter, .settings, .screenshots,
         .weather, .system, .devices, .actions, .launch, .customize
     ]
 
@@ -102,7 +108,6 @@ struct IslandTab: Hashable, Identifiable {
         case .music: return "Music"
         case .timer: return "Timer"
         case .shelf: return "Shelf"
-        case .clipboard: return "Clipboard"
         case .passwords: return "Passwords"
         case .prompter: return "Prompter"
         case .settings: return "Settings"
@@ -123,7 +128,6 @@ struct IslandTab: Hashable, Identifiable {
         case .music: return "music.note"
         case .timer: return "timer"
         case .shelf: return "tray.full.fill"
-        case .clipboard: return "doc.on.clipboard.fill"
         case .passwords: return "key.fill"
         case .prompter: return "text.alignleft"
         case .settings: return "gearshape.fill"

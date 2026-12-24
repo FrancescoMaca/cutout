@@ -32,9 +32,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment.music.start()
         environment.network.start()
         environment.startFeatures()
-        environment.addons.host.screen = { [weak self] in self?.windowController.currentScreen() }
-        environment.addons.host.island = { [weak self] in self?.model }
-        environment.addons.host.pinnedSpace = { [weak self] in self?.windowController.pinnedSpace }
+        environment.addons.context.screen = { [weak self] in self?.windowController.currentScreen() }
+        environment.addons.context.island = { [weak self] in self?.model }
+        environment.addons.context.pinnedSpace = { [weak self] in self?.windowController.pinnedSpace }
+        environment.addons.context.openSettings = { [weak environment] id in environment?.openSettings(addon: id) }
         environment.addons.start()
 
         // These two touch private system services, so give the window a moment first.

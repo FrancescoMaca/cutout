@@ -26,15 +26,15 @@ private enum ClipboardFilter: String, CaseIterable, Identifiable {
 
 struct ClipboardTabView: View {
     @ObservedObject var manager: ClipboardManager
-    let model: IslandModel
+    let host: CutoutAddonHost
     @State private var copiedID: UUID?
     @State private var query = ""
     @State private var filter = ClipboardFilter.all
     @FocusState private var searchFocused: Bool
 
-    init(manager: ClipboardManager, model: IslandModel) {
+    init(manager: ClipboardManager, host: CutoutAddonHost) {
         self.manager = manager
-        self.model = model
+        self.host = host
     }
 
     private var results: [ClipboardItem] {
@@ -81,7 +81,7 @@ struct ClipboardTabView: View {
         .padding(.top, 8)
         .padding(.bottom, 14)
         .onChange(of: searchFocused) { _, isFocused in
-            model.holdOpen = isFocused
+            if isFocused { host.holdIslandOpen() } else { host.releaseIslandHold() }
         }
     }
 

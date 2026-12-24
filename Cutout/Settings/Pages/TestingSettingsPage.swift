@@ -80,8 +80,10 @@ struct TestingSettingsPage: View {
             SettingsRow("Screenshot") {
                 Button("Show") { testing.showScreenshot() }
             }
-            SettingsRow("Clipboard Warning", detail: "Unsaved sensitive text.") {
-                Button("Show") { testing.showClipboardWarning() }
+            if addons.isInstalled(AddonIDs.clipboard) {
+                SettingsRow("Clipboard Warning", detail: "Unsaved sensitive text.") {
+                    Button("Show") { testing.showClipboardWarning() }
+                }
             }
             SettingsRow("Charging", detail: "Uses the current level.") {
                 Button("Show") { testing.showCharging() }

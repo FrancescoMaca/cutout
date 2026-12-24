@@ -36,6 +36,15 @@ final class SettingsWindowController: NSObject {
         placeWindowButtons()
     }
 
+    func show(addon id: String) {
+        if window == nil { window = makeWindow() }
+        navigation.show(.addon(id))
+
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        placeWindowButtons()
+    }
+
     /// The sidebar's glass is inset from the window's edges with a wide corner, which left the
     /// window buttons sitting on its rim. AppKit puts them back whenever it lays the window out,
     /// so this runs again then.

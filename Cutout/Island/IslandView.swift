@@ -250,7 +250,7 @@ struct IslandView: View {
 
     private var castsShadow: Bool {
         switch model.mode {
-        case .expanded, .peek, .charging, .notification, .clipboardNotSaved: return true
+        case .expanded, .peek, .charging, .notification, .addonToast: return true
         case .closed: return (lyrics.showsStrip && showsMusic) || fileJobs.visible != nil
         default: return false
         }
@@ -440,12 +440,13 @@ struct IslandView: View {
             .offset(y: model.closedHeight)
             .id(notification.id)
             .transition(.opacity.combined(with: .offset(y: -8)))
-        case .clipboardNotSaved:
-            ClipboardWarningToastView(
-                size: CGSize(width: layout.size.width, height: layout.size.height - model.closedHeight)
-            )
-            .offset(y: model.closedHeight)
-            .transition(.opacity.combined(with: .offset(y: -8)))
+        case .addonToast(let key):
+            if let toast = model.environment.addons.contributions(to: AddonContribution.toast).first(where: { $0.key == key }) {
+                model.environment.addons.view(for: toast)
+                    .frame(width: layout.size.width, height: max(0, layout.size.height - model.closedHeight))
+                    .offset(y: model.closedHeight)
+                    .transition(.opacity.combined(with: .offset(y: -8)))
+            }
         case .timerDone:
             TimerDoneToastView(name: timer.lastFinishedName, size: layout.previewSize)
                 .offset(y: 10)

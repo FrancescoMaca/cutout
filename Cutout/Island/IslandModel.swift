@@ -201,13 +201,6 @@ final class IslandModel: ObservableObject {
             .sink { [weak self] item in self?.presentToast(.screenshot(item)) }
             .store(in: &cancellables)
 
-        environment.clipboard.sensitiveSkipped
-            .sink { [weak self] in
-                guard let self, self.settings.warnWhenSensitiveSkipped else { return }
-                self.presentToast(.clipboardNotSaved)
-            }
-            .store(in: &cancellables)
-
         // A pop-up menu from the island, such as the sound output, is a window of its own. The
         // pointer is on it and not on the island, which must not close under it.
         NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
@@ -241,8 +234,6 @@ final class IslandModel: ObservableObject {
             }
         case .open:
             open(.home)
-        case .clipboardWarning:
-            presentToast(.clipboardNotSaved)
         }
     }
 
@@ -423,7 +414,7 @@ final class IslandModel: ObservableObject {
         }
     }
 
-    private func presentToast(_ toast: IslandMode) {
+    func presentToast(_ toast: IslandMode) {
         let canShowNow = mode == .closed || mode == .musicPreview || mode == .charging || mode.isToast
         // Don't swap a popup out from under the pointer.
         guard !isTucked, canShowNow, !(mode.isToast && isPointerInside) else {
@@ -442,7 +433,7 @@ final class IslandModel: ObservableObject {
             case .notification(let notification):
                 // One that waits for an answer stays up longer.
                 try await self.pause(notification.needsAnswer ? 12 : 5)
-            case .clipboardNotSaved: try await self.pause(6)
+            case .addonToast: try await self.pause(6)
             default: try await self.pause(2.8)
             }
             // Keep it up while the pointer is on it, e.g. while dragging the screenshot away.
@@ -853,9 +844,10 @@ final class IslandModel: ObservableObject {
         case .notification(let notification):
             environment.notifications.open(notification)
             close()
-        case .clipboardNotSaved:
+        case .addonToast(let key):
             close()
-            environment.openSettings(highlighting: .sensitiveHandling)
+            // Whatever the notice is about is set in the settings of the add-on that showed it.
+            if let id = key.split(separator: "/").first { environment.openSettings(addon: String(id)) }
         case .musicPreview:
             open(.music)
         case .peek:

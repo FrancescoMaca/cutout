@@ -58,8 +58,15 @@ final class AddonSettingsStore: ObservableObject {
                 set: { UserDefaults.standard.set($0, forKey: key) })
     }
 
-    func string(_ key: String) -> Binding<String> {
-        Binding(get: { self.value(key) as? String ?? "" },
+    /// A choice. Some are kept as numbers, which the page names as text.
+    func string(_ key: String, isInt: Bool = false) -> Binding<String> {
+        Binding(get: { "\(self.value(key) ?? "")" },
+                set: { isInt ? UserDefaults.standard.set(Int($0) ?? 0, forKey: key)
+                             : UserDefaults.standard.set($0, forKey: key) })
+    }
+
+    func int(_ key: String) -> Binding<Int> {
+        Binding(get: { (self.value(key) as? NSNumber)?.intValue ?? 0 },
                 set: { UserDefaults.standard.set($0, forKey: key) })
     }
 
@@ -118,6 +125,7 @@ struct AddonSettingsPage: View {
                 }
             }
         }
+        .disabled(!store.holds(section["enabledWhen"]))
     }
 
     @ViewBuilder
@@ -136,13 +144,40 @@ struct AddonSettingsPage: View {
             }
         case "choice":
             let options = (item["options"] as? [[String: String]]) ?? []
+            let isInt = (item["valueType"] as? String) == "int"
             SettingsRow(title, detail: detail) {
-                Picker(title, selection: store.string(key)) {
-                    ForEach(options, id: \.self) { Text($0["title"] ?? "").tag($0["value"] ?? "") }
+                if (item["style"] as? String) == "menu" {
+                    Picker(title, selection: store.string(key, isInt: isInt)) {
+                        ForEach(options, id: \.self) { Text($0["title"] ?? "").tag($0["value"] ?? "") }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                } else {
+                    Picker(title, selection: store.string(key, isInt: isInt)) {
+                        ForEach(options, id: \.self) { Text($0["title"] ?? "").tag($0["value"] ?? "") }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .fixedSize()
+            }
+        case "stepper":
+            let value = store.int(key)
+            let text = "\(value.wrappedValue) \(item["unit"] as? String ?? "")".trimmingCharacters(in: .whitespaces)
+            SettingsRow(title, detail: detail) {
+                HStack(spacing: 8) {
+                    Text(text)
+                        .font(SettingsMetrics.labelFont)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Stepper(title, value: value,
+                            in: ((item["min"] as? Int) ?? 0)...((item["max"] as? Int) ?? 100),
+                            step: (item["step"] as? Int) ?? 1)
+                        .labelsHidden()
+                        .accessibilityValue(text)
+                }
             }
         case "slider":
             let range = ((item["min"] as? Double) ?? 0)...((item["max"] as? Double) ?? 1)

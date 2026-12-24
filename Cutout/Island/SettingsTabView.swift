@@ -6,7 +6,7 @@ import Combine
 struct SettingsTabView: View {
     let model: IslandModel
     @ObservedObject var settings: SettingsManager
-    @ObservedObject var clipboard: ClipboardManager
+    @ObservedObject var addons: AddonManager
     @ObservedObject var notifications: NotificationMirror
 
     @State private var showsIdlePage = false
@@ -14,7 +14,7 @@ struct SettingsTabView: View {
     init(model: IslandModel) {
         self.model = model
         self.settings = model.environment.settings
-        self.clipboard = model.environment.clipboard
+        self.addons = model.environment.addons
         self.notifications = model.environment.notifications
     }
 
@@ -40,11 +40,14 @@ struct SettingsTabView: View {
                 row("Haptic feedback", "hand.tap.fill", $settings.enableHaptics)
                 row("Now playing", "music.note", $settings.showMusic)
                 row("Battery status", "battery.75", $settings.showBattery)
-                if settings.enableClipboard {
-                    row("Record clipboard", "doc.on.clipboard", Binding(
-                        get: { !clipboard.isPaused },
-                        set: { clipboard.isPaused = !$0 }
-                    ))
+                ForEach(addons.contributions(to: AddonContribution.quickToggle)) { toggle in
+                    let state = addons.settingsState(for: toggle.addonID)
+                    if !(state["quick.\(toggle.contributionID).hidden"] as? Bool ?? false) {
+                        row(toggle.title, toggle.symbol, Binding(
+                            get: { state["quick.\(toggle.contributionID).on"] as? Bool ?? false },
+                            set: { _ in addons.perform("quick.\(toggle.contributionID)", on: toggle.addonID) }
+                        ))
+                    }
                 }
                 row("Launch at login", "power", $settings.launchAtLogin)
                 row("Notifications", "bell.fill", $settings.mirrorNotifications)

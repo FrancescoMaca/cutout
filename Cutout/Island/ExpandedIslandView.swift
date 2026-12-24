@@ -145,8 +145,6 @@ struct ExpandedIslandView: View {
             TimerTabView(model: model, timer: environment.timer, settings: settings)
         case .shelf:
             ShelfTabView(shelf: environment.shelf, model: model)
-        case .clipboard:
-            ClipboardTabView(manager: environment.clipboard, model: model)
         case .passwords:
             PasswordsTabView(manager: environment.vault, model: model)
         case .prompter:

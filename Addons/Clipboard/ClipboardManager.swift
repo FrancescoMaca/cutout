@@ -60,7 +60,7 @@ final class ClipboardManager: ObservableObject {
     /// Sent when something that looks private was copied and the settings say not to keep it.
     let sensitiveSkipped = PassthroughSubject<Void, Never>()
 
-    private let settings: SettingsManager
+    private let settings: ClipboardSettings
     private let pasteboard = NSPasteboard.general
     private var timer: Timer?
     private var lastChangeCount = 0
@@ -72,6 +72,9 @@ final class ClipboardManager: ObservableObject {
     private let maxImageBytes = 6 * 1024 * 1024
     private let maxTextLength = 200_000
     private let maxImages = 12
+
+    /// Put on whatever Cutout copies itself.
+    static let ownWrite = NSPasteboard.PasteboardType("com.swondi.cutout.ownwrite")
 
     /// Markers that password managers and similar apps put on content that must not be recorded.
     private let privateTypes: Set<String> = [
@@ -88,7 +91,7 @@ final class ClipboardManager: ObservableObject {
             .appendingPathComponent("clipboard.json")
     }
 
-    init(settings: SettingsManager) {
+    init(settings: ClipboardSettings) {
         self.settings = settings
 
         if settings.persistClipboard {
@@ -292,9 +295,10 @@ final class ClipboardManager: ObservableObject {
             pasteboard.writeObjects(item.filePaths.map { URL(fileURLWithPath: $0) as NSURL })
         }
 
-        // Do not record our own write as a new copy.
+        // Do not record our own write as a new copy. The mark also tells other parts of Cutout, such as the
+        // screenshot catcher, that this wasn't made by the user copying.
+        pasteboard.setData(Data(), forType: Self.ownWrite)
         lastChangeCount = pasteboard.changeCount
-        OwnPasteboardWrite.changeCount = pasteboard.changeCount
     }
 
     func togglePin(_ item: ClipboardItem) {

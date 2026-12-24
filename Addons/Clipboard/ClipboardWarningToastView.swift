@@ -3,7 +3,6 @@ import SwiftUI
 /// Shown below the notch when copied text looked private and wasn't kept. Clicking it opens the
 /// setting that decides this.
 struct ClipboardWarningToastView: View {
-    let size: CGSize
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -34,7 +33,7 @@ struct ClipboardWarningToastView: View {
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 8)
-        .frame(width: size.width, height: max(0, size.height))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)

@@ -18,20 +18,6 @@ enum TemperatureUnit: String, CaseIterable, Identifiable {
     var title: String { self == .fahrenheit ? "°F, mph" : "°C, km/h" }
 }
 
-/// What happens to copied text that looks private.
-enum SensitiveClipboardAction: String, CaseIterable, Identifiable {
-    case keepInMemory
-    case doNotSave
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .keepInMemory: return "Keep in Memory Only"
-        case .doNotSave: return "Don't Save to History"
-        }
-    }
-}
-
 @MainActor
 final class SettingsManager: ObservableObject {
     private static let store = UserDefaults.standard
@@ -211,27 +197,6 @@ final class SettingsManager: ObservableObject {
     @Published var fetchPhoneAppIcons: Bool = SettingsManager.value("fetchPhoneAppIcons", true) {
         didSet { save(fetchPhoneAppIcons, "fetchPhoneAppIcons") }
     }
-    @Published var enableClipboard: Bool = SettingsManager.value("enableClipboard", true) { didSet { save(enableClipboard, "enableClipboard") } }
-    @Published var persistClipboard: Bool = SettingsManager.value("persistClipboard", false) { didSet { save(persistClipboard, "persistClipboard") } }
-    @Published var clipboardLimit: Int = SettingsManager.value("clipboardLimit", 40) { didSet { save(clipboardLimit, "clipboardLimit") } }
-    @Published var sensitiveClipboardAction = SensitiveClipboardAction(
-        rawValue: SettingsManager.value("sensitiveClipboardAction", "")
-    ) ?? .keepInMemory {
-        didSet { save(sensitiveClipboardAction.rawValue, "sensitiveClipboardAction") }
-    }
-    @Published var hideSensitiveClipboard: Bool = SettingsManager.value("hideSensitiveClipboard", true) {
-        didSet { save(hideSensitiveClipboard, "hideSensitiveClipboard") }
-    }
-    /// How long a sensitive item stays in the history. 0 means until Cutout quits.
-    @Published var sensitiveClipboardMinutes: Int = SettingsManager.value("sensitiveClipboardMinutes", 15) {
-        didSet { save(sensitiveClipboardMinutes, "sensitiveClipboardMinutes") }
-    }
-    @Published var clearSensitiveOnLock: Bool = SettingsManager.value("clearSensitiveOnLock", true) {
-        didSet { save(clearSensitiveOnLock, "clearSensitiveOnLock") }
-    }
-    @Published var warnWhenSensitiveSkipped: Bool = SettingsManager.value("warnWhenSensitiveSkipped", true) {
-        didSet { save(warnWhenSensitiveSkipped, "warnWhenSensitiveSkipped") }
-    }
     /// How many rows of files the shelf shows under the island: 1 or 2.
     @Published var shelfRows: Int = min(max(SettingsManager.value("shelfRows", 1), 1), 2) {
         didSet { save(shelfRows, "shelfRows") }
@@ -342,7 +307,6 @@ final class SettingsManager: ObservableObject {
     func isAvailable(_ tab: IslandTab) -> Bool {
         switch tab {
         case .home, .music, .timer, .shelf, .prompter, .settings, .launch, .customize: return true
-        case .clipboard: return enableClipboard
         case .passwords: return enablePasswords
         case .screenshots: return enableScreenshots
         case .weather: return enableWeather

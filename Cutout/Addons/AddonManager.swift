@@ -16,23 +16,40 @@ import Security
 /// The add-ons Cutout itself knows by name, for the few places that use one.
 enum AddonIDs {
     static let spotlight = "com.swondi.cutout.addon.spotlight"
+    static let clipboard = "com.swondi.cutout.addon.clipboard"
 }
 
-/// What Cutout offers an add-on.
-final class AddonHost: NSObject, CutoutAddonHost {
+/// The parts of Cutout that add-ons reach through their host. Filled in once the island exists.
+final class AddonHostContext {
     var screen: () -> NSScreen? = { nil }
     var pinnedSpace: () -> PinnedSpace? = { nil }
     var island: () -> IslandModel? = { nil }
+    var openSettings: (String) -> Void = { _ in }
+}
 
-    func islandScreen() -> NSScreen? { screen() }
+/// What Cutout offers an add-on. Each add-on has its own.
+final class AddonHost: NSObject, CutoutAddonHost {
+    private let addonID: String
+    private let context: AddonHostContext
 
-    func pinToIslandSpace(_ window: NSWindow) { pinnedSpace()?.pin(window) }
+    init(addonID: String, context: AddonHostContext) {
+        self.addonID = addonID
+        self.context = context
+    }
 
-    func log(_ message: String) { NSLog("[add-on] %@", message) }
+    func islandScreen() -> NSScreen? { context.screen() }
 
-    func holdIslandOpen() { island()?.holdOpen = true }
+    func pinToIslandSpace(_ window: NSWindow) { context.pinnedSpace()?.pin(window) }
 
-    func releaseIslandHold() { island()?.releaseKeyboardHold() }
+    func log(_ message: String) { NSLog("[add-on %@] %@", addonID, message) }
+
+    func holdIslandOpen() { context.island()?.holdOpen = true }
+
+    func releaseIslandHold() { context.island()?.releaseKeyboardHold() }
+
+    func showToast(_ id: String) { context.island()?.presentToast(.addonToast("\(addonID)/\(id)")) }
+
+    func openSettings() { context.openSettings(addonID) }
 }
 
 @MainActor
@@ -74,9 +91,11 @@ final class AddonManager: ObservableObject {
         /// The page of the System page it belongs to, for its controls.
         let page: String
         let size: CGSize
+        /// The name a page of the island goes by, when it has kept one from before it was an add-on.
+        let tabID: String?
 
         var id: String { key }
-        var key: String { "\(addonID)/\(contributionID)" }
+        var key: String { tabID ?? "\(addonID)/\(contributionID)" }
     }
 
     private struct CatalogIndex: Decodable { let addons: [CatalogEntry] }
@@ -94,7 +113,7 @@ final class AddonManager: ObservableObject {
             .appendingPathComponent("Cutout/Addons", isDirectory: true)
     }
 
-    let host = AddonHost()
+    let context = AddonHostContext()
 
     @Published private(set) var installed: [Installed] = []
     /// What the installed add-ons add to the island.
@@ -143,7 +162,11 @@ final class AddonManager: ObservableObject {
 
     func settingsState(for id: String) -> [String: Any] { running[id]?.addon.settingsState() ?? [:] }
 
-    func perform(_ action: String, on id: String) { running[id]?.addon.perform(action: action) }
+    func perform(_ action: String, on id: String) {
+        running[id]?.addon.perform(action: action)
+        // What the add-on shows in menus and switches may have changed with it.
+        objectWillChange.send()
+    }
 
     /// The contributions to a slot, in the order the add-ons were loaded.
     func contributions(to slot: String, page: String? = nil) -> [Contribution] {
@@ -158,6 +181,9 @@ final class AddonManager: ObservableObject {
     /// Rebuilds what is shown from what is running: the island's menu pages and the slots of other pages.
     private func publishContributions() {
         contributions = installed.flatMap { running[$0.id]?.contributions ?? [] }
+        AddonToastSizes.sizes = Dictionary(
+            contributions.filter { $0.slot == AddonContribution.toast }.map { ($0.key, $0.size) },
+            uniquingKeysWith: { first, _ in first })
         IslandTab.addonTabs = contributions.filter { $0.slot == AddonContribution.tab }.map {
             AddonTab(id: $0.key, title: $0.title, symbolName: $0.symbol, size: $0.size)
         }
@@ -170,7 +196,8 @@ final class AddonManager: ObservableObject {
                 addonID: addonID, slot: slot, contributionID: id, title: item["title"] as? String ?? "",
                 symbol: item["symbol"] as? String ?? "puzzlepiece.extension.fill",
                 page: item["page"] as? String ?? "",
-                size: CGSize(width: (item["width"] as? Double) ?? 480, height: (item["height"] as? Double) ?? 260))
+                size: CGSize(width: (item["width"] as? Double) ?? 480, height: (item["height"] as? Double) ?? 260),
+                tabID: item["tabID"] as? String)
         }
     }
 
@@ -208,7 +235,7 @@ final class AddonManager: ObservableObject {
             try bundle.loadAndReturnError()
             guard let type = bundle.principalClass as? NSObject.Type else { throw LoadError.noClass }
             guard let addon = type.init() as? CutoutAddon else { throw LoadError.notAnAddon }
-            addon.start(host: host)
+            addon.start(host: AddonHost(addonID: id, context: context))
             schema = addon.settingsPage()
             let contributions = Self.contributions(from: addon.contributions?() ?? [], addonID: id)
             running[id] = Running(addon: addon, schema: schema, contributions: contributions)

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.swondi.cutout.addon.clipboard</string>
+	<key>CFBundleName</key>
+	<string>Clipboard</string>
+	<key>CFBundleExecutable</key>
+	<string>Clipboard</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>NSPrincipalClass</key>
+	<string>CutoutClipboardAddon</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.6</string>
+	<key>CutoutAddonAPIVersion</key>
+	<integer>1</integer>
+	<key>CutoutAddonSummary</key>
+	<string>A history of what you copy: text, links, images and files, with search, pins and care for private text.</string>
+	<key>CutoutAddonSymbol</key>
+	<string>doc.on.clipboard.fill</string>
+	<key>CutoutAddonColor</key>
+	<string>blue</string>
+</dict>
+</plist>

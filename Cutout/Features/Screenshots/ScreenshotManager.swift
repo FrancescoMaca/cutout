@@ -14,11 +14,6 @@ struct ScreenshotItem: Identifiable, Equatable {
     var name: String { url.deletingPathExtension().lastPathComponent }
 }
 
-/// The last change to the pasteboard that Cutout made itself, so that it isn't taken for a screenshot.
-enum OwnPasteboardWrite {
-    @MainActor static var changeCount = -1
-}
-
 /// Watches the macOS screenshot folder. Files are only read, never moved or deleted.
 @MainActor
 final class ScreenshotManager: ObservableObject {
@@ -235,7 +230,9 @@ final class ScreenshotManager: ObservableObject {
         let pasteboard = NSPasteboard.general
         guard pasteboard.changeCount != lastChangeCount else { return }
         lastChangeCount = pasteboard.changeCount
-        guard settings.saveClipboardScreenshots, pasteboard.changeCount != OwnPasteboardWrite.changeCount,
+        guard settings.saveClipboardScreenshots,
+              // Whatever Cutout copied itself carries a mark of its own, which a screenshot doesn't.
+              pasteboard.types?.contains(NSPasteboard.PasteboardType("com.swondi.cutout.ownwrite")) != true,
               // macOS puts a screenshot on the pasteboard as a single PNG and nothing else. Images
               // copied from a web page or a document come with other forms or a link.
               let pasteboardItems = pasteboard.pasteboardItems, pasteboardItems.count == 1,

@@ -196,7 +196,6 @@ struct IslandLayout {
         case .shelf:
             let files = 52 + ShelfMetrics.pageFilesHeight(rows: shelfRowsSetting)
             return CGSize(width: 520, height: hasShelfReport ? 330 : max(188, files))
-        case .clipboard: return CGSize(width: 560, height: 316)
         case .passwords: return vaultPoppedOut ? CGSize(width: 720, height: 346) : CGSize(width: 560, height: 316)
         case .prompter: return isReadingPrompt ? Self.prompterReadingSize : CGSize(width: 540, height: 270)
         case .settings: return CGSize(width: 500, height: 252)
@@ -306,8 +305,9 @@ struct IslandLayout {
         case .device(let device):
             // Earbuds have three batteries, which get a row of their own.
             return CGSize(width: 400, height: closedHeight + (device.levels.count > 1 ? 112 : 70))
-        case .clipboardNotSaved:
-            return CGSize(width: 420, height: closedHeight + 82)
+        case .addonToast(let key):
+            let size = AddonToastSizes.sizes[key] ?? CGSize(width: 420, height: 82)
+            return CGSize(width: size.width, height: closedHeight + size.height)
         case .charging:
             return CGSize(width: max(280, baseWidth - 38), height: closedHeight)
         case .pinch:
@@ -330,7 +330,7 @@ struct IslandLayout {
         case .closed, .pinch, .hud, .networkClosed, .charging: return 12
         case .musicPreview, .networkOpen, .agent, .screenshot, .timerDone: return 24
         case .peek: return 24
-        case .notification, .device, .clipboardNotSaved: return 28
+        case .notification, .device, .addonToast: return 28
         case .expanded: return 32
         }
     }
@@ -342,7 +342,7 @@ struct IslandLayout {
         case .closed, .charging: return 1.02
         case .expanded, .peek: return 1.008
         case .pinch, .networkClosed: return 1.0
-        case .hud, .musicPreview, .networkOpen, .agent, .device, .screenshot, .timerDone, .notification, .clipboardNotSaved: return 1.01
+        case .hud, .musicPreview, .networkOpen, .agent, .device, .screenshot, .timerDone, .notification, .addonToast: return 1.01
         }
     }
 }

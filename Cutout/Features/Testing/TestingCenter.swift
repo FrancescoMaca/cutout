@@ -18,7 +18,6 @@ final class TestingCenter: ObservableObject {
         case network
         case hide(seconds: Double)
         case open
-        case clipboardWarning
     }
 
     enum NotificationSample {
@@ -230,7 +229,7 @@ final class TestingCenter: ObservableObject {
 
     /// The warning for text that looked private and wasn't kept.
     func showClipboardWarning() {
-        ask(.clipboardWarning)
+        perform { [weak self] in self?.environment.addons.perform("testWarning", on: AddonIDs.clipboard) }
     }
 
     /// Goes through the same door as the coding agents' hooks, sounds included.

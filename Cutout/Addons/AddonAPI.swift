@@ -33,6 +33,10 @@ protocol CutoutAddonHost: NSObjectProtocol {
     func holdIslandOpen()
     /// Lets the island close again.
     func releaseIslandHold()
+    /// Shows one of the add-on's "toast" views under the notch for a few seconds.
+    func showToast(_ id: String)
+    /// Opens this add-on's page in Settings.
+    func openSettings()
 }
 
 /// The class an add-on's bundle names as its principal class.
@@ -67,6 +71,9 @@ protocol CutoutAddon: NSObjectProtocol {
 ///     system.controls  page                           what sits at the top right of that page
 ///     system.status    -                              a note at the top right while Monitor shows
 ///     system.cooling   -                              beside the temperatures in the cooling card
+///     toast            width, height                  a notice under the notch, shown with `showToast`. Clicking it opens the add-on's settings.
+///     menu.item        title                          a line in Cutout's menu bar menu. Ask `settingsState()` for "menu.<id>.checked" and "menu.<id>.hidden"; a click calls `perform(action: "menu.<id>")`.
+///     quick.toggle     title, symbol                  a switch on the island's Settings page. State and action work as for menu items, with "quick.<id>.on" and "quick.<id>.hidden".
 ///
 /// Without the add-on none of these exist, and the places that would show them don't either.
 enum AddonContribution {
@@ -75,6 +82,9 @@ enum AddonContribution {
     static let systemControls = "system.controls"
     static let systemStatus = "system.status"
     static let systemCooling = "system.cooling"
+    static let toast = "toast"
+    static let menuItem = "menu.item"
+    static let quickToggle = "quick.toggle"
 }
 
 /// How an add-on describes its settings page. A page is an array of sections:
@@ -84,12 +94,13 @@ enum AddonContribution {
 /// Items have a "type", and the saved setting they edit is named by "key" (in the standard defaults):
 ///
 ///     toggle   key, title, detail?, default (Bool)
-///     choice   key, title, options: [["value": String, "title": String]], default (String)
+///     choice   key, title, options: [["value": String, "title": String]], default (String), style? ("menu")
 ///     slider   key, title, min, max, step, default (Double), format? ("percent")
+///     stepper  key, title, min, max, step, default (Int), unit? ("Items")
 ///     button   title, detail?, label, action
 ///     notice   text
 ///
-/// Any item may carry "visibleWhen" and "enabledWhen": an array of conditions that all have to hold.
+/// Sections may carry "enabledWhen" too. Any item may carry "visibleWhen" and "enabledWhen": an array of conditions that all have to hold.
 /// A condition is ["key": String] plus "equals", "notEquals" (a value) or "in" (an array). Keys are
 /// looked up in `settingsState()` first, then in the saved settings.
 enum AddonSettingsSchema {

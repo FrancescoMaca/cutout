@@ -5,7 +5,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let environment: AppEnvironment
     private let model: IslandModel
     private var statusItem: NSStatusItem?
-    private let pauseItem = NSMenuItem(title: "Pause clipboard history", action: nil, keyEquivalent: "")
+    /// The lines add-ons put in the menu, between the separators after Lock.
+    private var addonItems: [NSMenuItem] = []
     private let lockItem = NSMenuItem(title: "Lock Password Vault", action: nil, keyEquivalent: "")
 
     init(environment: AppEnvironment, model: IslandModel) {
@@ -29,10 +30,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         lockItem.action = #selector(lockVault)
         menu.addItem(lockItem)
         menu.addItem(.separator())
-        pauseItem.target = self
-        pauseItem.action = #selector(toggleClipboardPause)
-        menu.addItem(pauseItem)
-        menu.addItem(.separator())
         menu.addItem(makeItem("Quit Cutout", #selector(quit), key: "q"))
 
         item.menu = menu
@@ -47,8 +44,41 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         lockItem.isHidden = environment.vault.phase != .unlocked
-        pauseItem.isHidden = !environment.settings.enableClipboard
-        pauseItem.state = environment.clipboard.isPaused ? .on : .off
+        updateAddonItems(in: menu)
+    }
+
+    /// What the installed add-ons ask to have in the menu, with each one's state as of now.
+    private func updateAddonItems(in menu: NSMenu) {
+        let addons = environment.addons
+        let wanted = addons.contributions(to: AddonContribution.menuItem)
+
+        // Rebuilt each time the menu opens, since add-ons come and go.
+        let quitIndex = menu.items.firstIndex { $0.action == #selector(quit) } ?? menu.items.count
+        for item in addonItems { menu.removeItem(item) }
+        addonItems = wanted.map { contribution in
+            let state = addons.settingsState(for: contribution.addonID)
+            let item = NSMenuItem(title: contribution.title, action: #selector(addonItemChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = contribution
+            item.isHidden = state["menu.\(contribution.contributionID).hidden"] as? Bool ?? false
+            item.state = (state["menu.\(contribution.contributionID).checked"] as? Bool ?? false) ? .on : .off
+            return item
+        }
+        var position = min(quitIndex, menu.items.count)
+        for item in addonItems {
+            menu.insertItem(item, at: position)
+            position += 1
+        }
+        if !addonItems.isEmpty {
+            let separator = NSMenuItem.separator()
+            menu.insertItem(separator, at: position)
+            addonItems.append(separator)
+        }
+    }
+
+    @objc private func addonItemChosen(_ item: NSMenuItem) {
+        guard let contribution = item.representedObject as? AddonManager.Contribution else { return }
+        environment.addons.perform("menu.\(contribution.contributionID)", on: contribution.addonID)
     }
 
     @objc private func openIsland() {
@@ -65,10 +95,6 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func lockVault() {
         environment.vault.lock()
-    }
-
-    @objc private func toggleClipboardPause() {
-        environment.clipboard.isPaused.toggle()
     }
 
     @objc private func quit() {

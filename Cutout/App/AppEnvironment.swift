@@ -19,7 +19,6 @@ final class AppEnvironment {
     let codexHooks = CodexHookIntegrationManager()
     let cursorHooks = CursorHookIntegrationManager()
 
-    lazy var clipboard = ClipboardManager(settings: settings)
     lazy var screenshots = ScreenshotManager(settings: settings)
     lazy var projects = ProjectManager(settings: settings)
     lazy var weather = WeatherManager(settings: settings)
@@ -63,6 +62,11 @@ final class AppEnvironment {
         settingsWindow.show(highlighting: setting)
     }
 
+    /// Opens the page of an installed add-on.
+    func openSettings(addon id: String) {
+        settingsWindow.show(addon: id)
+    }
+
     /// Asks for what a newly added idle item needs, and loads its data right away.
     func prepareIdleItem(_ item: IdleItem) {
         switch item {
@@ -86,14 +90,6 @@ final class AppEnvironment {
         projects.start()
         settings.addPrompterToSavedMenu()
         settings.addPasswordsToSavedMenu()
-        settings.$enableClipboard
-            .removeDuplicates()
-            .sink { [weak self] enabled in
-                guard let self else { return }
-                if enabled { self.clipboard.start() } else { self.clipboard.stop() }
-            }
-            .store(in: &cancellables)
-
         settings.$enableScreenshots
             .removeDuplicates()
             .sink { [weak self] enabled in
@@ -199,7 +195,6 @@ final class AppEnvironment {
         // Locking also takes a copied password off the clipboard.
         vault.lock()
         cancellables.removeAll()
-        clipboard.stop()
         screenshots.stop()
         projects.stop()
         bluetooth.stop()

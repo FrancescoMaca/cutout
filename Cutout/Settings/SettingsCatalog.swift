@@ -123,8 +123,6 @@ enum SettingID: String, CaseIterable, Identifiable {
     case volume, brightness, replacePopups, displayStyle, focusChanges, focusDuration, networkChanges
     case showCalls, faceTimeContact, browserDetection, discordControls
     case showNotifications, hideBanners, phoneIcons
-    case clipboardHistory, historyLimit, saveHistory
-    case sensitiveHandling, sensitiveMask, sensitiveExpiry, sensitiveLock, sensitiveWarning
     case screenshotDetection, screenshotFolder, clipboardScreenshots, clipboardScreenshotLifetime
     case shelfRows
     case tabWeather, tabSystem, tabBluetooth, tabActions
@@ -152,8 +150,7 @@ enum SettingID: String, CaseIterable, Identifiable {
             return .calls
         case .showNotifications, .hideBanners, .phoneIcons:
             return .notifications
-        case .clipboardHistory, .historyLimit, .saveHistory, .sensitiveHandling, .sensitiveMask,
-             .sensitiveExpiry, .sensitiveLock, .sensitiveWarning, .screenshotDetection, .screenshotFolder,
+        case .screenshotDetection, .screenshotFolder,
              .clipboardScreenshots, .clipboardScreenshotLifetime,
              .shelfRows, .tabWeather, .tabSystem, .tabBluetooth, .tabActions:
             return .features
@@ -213,15 +210,7 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .showNotifications: return "Show Notifications in the Island"
         case .hideBanners: return "Replace Standard macOS Banners"
         case .phoneIcons: return "Fetch Icons for iPhone Apps"
-        case .clipboardHistory: return "Clipboard History"
-        case .historyLimit: return "History Limit"
         case .shelfRows: return "Rows on the Shelf"
-        case .saveHistory: return "Keep History After Quitting"
-        case .sensitiveHandling: return "When Sensitive Text Is Copied"
-        case .sensitiveMask: return "Hide Sensitive Text Until Hovered"
-        case .sensitiveExpiry: return "Remove Sensitive Items After"
-        case .sensitiveLock: return "Remove When the Screen Locks"
-        case .sensitiveWarning: return "Show Message When Text Isn't Saved"
         case .screenshotDetection: return "Screenshot Detection"
         case .screenshotFolder: return "Screenshot Folder"
         case .clipboardScreenshots: return "Save Screenshots Copied to the Clipboard"
@@ -261,7 +250,6 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .audioVisualizer: return "Audio is never saved."
         case .shelfRows: return "Files on the shelf stay under the island, scrolling sideways. This is how many rows of them show."
         case .lyricsTranslation: return "Shown in smaller type under each line, translated on your Mac. Songs already in that language are left alone."
-        case .sensitiveHandling: return "Passwords, cards, Social Security numbers, keys and tokens."
         case .passwordsInIsland: return "Turning this off also locks the vault."
         case .replacePopups: return "Cutout handles the volume and brightness keys itself, so macOS has no pop-up to show. Needs Accessibility."
         case .autoOffloadProjects: return "Removes folders such as node_modules that a command can bring back. Your own files are never touched."
@@ -302,9 +290,6 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .discordControls: return "voice channel server soundboard webcam camera mute connect client id"
         case .showNotifications: return "banners accessibility alerts"
         case .phoneIcons: return "app store"
-        case .clipboardHistory, .historyLimit, .saveHistory: return "copy paste privacy"
-        case .sensitiveHandling, .sensitiveMask, .sensitiveExpiry, .sensitiveLock, .sensitiveWarning:
-            return "clipboard password ssn social security credit card token key secret private warning triangle copy paste"
         case .shelfRows: return "files drag drop tray strip scroll height"
         case .screenshotDetection, .screenshotFolder: return "capture screen location"
         case .clipboardScreenshots, .clipboardScreenshotLifetime:
