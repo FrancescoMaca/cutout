@@ -61,6 +61,11 @@ protocol CutoutAddon: NSObjectProtocol {
     func perform(action: String)
     /// The add-on is being removed for good, not just stopped: undo anything left changed.
     @objc optional func uninstall()
+    /// Asked before removing: if the add-on keeps something of the person's that would be left
+    /// behind (saved passwords), a sentence saying so. Nil when there is nothing to ask about.
+    @objc optional func removalPrompt() -> String?
+    /// The person chose to delete what `removalPrompt` described, along with the add-on.
+    @objc optional func eraseData()
     /// The island closed or left this add-on's page, so a size it asked for no longer applies.
     @objc optional func islandPageDidReset()
     /// What the add-on adds to the island, as `AddonContribution` describes. Called once.

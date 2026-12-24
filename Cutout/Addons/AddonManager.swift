@@ -455,9 +455,15 @@ final class AddonManager: ObservableObject {
 
     // MARK: - Removing
 
-    func remove(_ id: String) {
+    /// What the add-on wants the person told before it goes, if it keeps data of theirs.
+    func removalPrompt(for id: String) -> String? {
+        running[id]?.addon.removalPrompt?()
+    }
+
+    func remove(_ id: String, eraseData: Bool = false) {
         guard let entry = installed.first(where: { $0.id == id }) else { return }
         if let addon = running[id]?.addon {
+            if eraseData { addon.eraseData?() }
             addon.stop()
             addon.uninstall?()
         }

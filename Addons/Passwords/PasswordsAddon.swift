@@ -87,6 +87,15 @@ final class PasswordsAddon: NSObject, CutoutAddon {
 
     func islandPageDidReset() { page?.islandResetSize() }
 
+    func removalPrompt() -> String? {
+        guard manager?.vaultExists == true else { return nil }
+        return "There are saved credentials that you won't be able to access without this add-on. Would you like to delete the vault file as well? Deleting moves it to the Trash and removes its key from the Keychain."
+    }
+
+    func eraseData() {
+        try? manager?.eraseVault()
+    }
+
     func perform(action: String) {
         guard let manager else { return }
         lastError = ""

@@ -11,6 +11,8 @@ import UniformTypeIdentifiers
 struct AddonsSettingsPage: View {
     @ObservedObject var addons: AddonManager
     @State private var armedRemoval: String?
+    @State private var removalPrompt: String?
+    @State private var removalTarget: AddonManager.Installed?
 
     var body: some View {
         SettingsPage(SettingsCategory.addons.title) {
@@ -78,6 +80,10 @@ struct AddonsSettingsPage: View {
             }
         }
         .onAppear { addons.refreshCatalog() }
+        .addonRemovalSheet($removalPrompt, name: removalTarget?.name ?? "Add-on") { erase in
+            if let target = removalTarget { addons.remove(target.id, eraseData: erase) }
+            removalTarget = nil
+        }
     }
 
     @ViewBuilder
@@ -91,7 +97,10 @@ struct AddonsSettingsPage: View {
                 }
             }
             Button(armedRemoval == addon.id ? "Tap again to remove" : "Remove") {
-                if armedRemoval == addon.id {
+                if let prompt = addons.removalPrompt(for: addon.id) {
+                    removalTarget = addon
+                    removalPrompt = prompt
+                } else if armedRemoval == addon.id {
                     armedRemoval = nil
                     addons.remove(addon.id)
                 } else {

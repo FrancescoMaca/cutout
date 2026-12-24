@@ -97,6 +97,7 @@ struct AddonSettingsPage: View {
 
     @StateObject private var store: AddonSettingsStore
     @State private var armsRemoval = false
+    @State private var removalPrompt: String?
 
     init(addons: AddonManager, addon: AddonManager.Installed) {
         self.addons = addons
@@ -115,9 +116,18 @@ struct AddonSettingsPage: View {
             SettingsSection {
                 SettingsRow("Version \(addon.version)", detail: addon.summary) {
                     Button(armsRemoval ? "Tap again to remove" : "Remove Add-on") {
-                        if armsRemoval { addons.remove(addon.id) } else { armsRemoval = true }
+                        if let prompt = addons.removalPrompt(for: addon.id) {
+                            removalPrompt = prompt
+                        } else if armsRemoval {
+                            addons.remove(addon.id)
+                        } else {
+                            armsRemoval = true
+                        }
                     }
                     .foregroundStyle(armsRemoval ? Color.red : Color.primary)
+                    .addonRemovalSheet($removalPrompt, name: addon.name) { erase in
+                        addons.remove(addon.id, eraseData: erase)
+                    }
                 }
             } footer: {
                 SettingsFooter("Removing it takes its page out of Settings and puts back anything it changed. Its code leaves memory the next time Cutout opens.")
@@ -268,5 +278,45 @@ private struct AddonActionButton: View {
             addons.perform(spec["action"] as? String ?? "", on: addonID)
             store.changed()
         }
+    }
+}
+
+
+// MARK: - Removal question
+
+/// Asked when an add-on being removed holds data that would otherwise stay behind unreadable.
+private struct AddonRemovalSheet: ViewModifier {
+    @Binding var prompt: String?
+    let name: String
+    let remove: (_ eraseData: Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: Binding(get: { prompt != nil }, set: { if !$0 { prompt = nil } })) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Remove \(name)?").font(.headline)
+                Text(prompt ?? "")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Button("Cancel") { prompt = nil }
+                        .keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button("Keep File") { prompt = nil; remove(false) }
+                        .keyboardShortcut(.defaultAction)
+                    Button("Delete Everything") { prompt = nil; remove(true) }
+                        .foregroundStyle(Color.red)
+                }
+            }
+            .padding(20)
+            .frame(width: 420)
+        }
+    }
+}
+
+extension View {
+    func addonRemovalSheet(_ prompt: Binding<String?>, name: String,
+                           remove: @escaping (_ eraseData: Bool) -> Void) -> some View {
+        modifier(AddonRemovalSheet(prompt: prompt, name: name, remove: remove))
     }
 }

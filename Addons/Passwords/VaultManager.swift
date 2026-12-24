@@ -105,6 +105,7 @@ final class VaultManager: ObservableObject {
 
     var isBusy: Bool { activity != nil }
     var hasPreviousCopy: Bool { store.hasPrevious }
+    var vaultExists: Bool { store.exists }
 
     /// Re-reads what's on disk. Never changes an unlocked vault.
     func refresh() {
