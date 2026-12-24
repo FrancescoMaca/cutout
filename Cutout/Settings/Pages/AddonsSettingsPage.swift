@@ -65,6 +65,13 @@ struct AddonsSettingsPage: View {
             }
 
             SettingsSection {
+                SettingsRow("Refresh List", detail: "Looks for add-ons that were published since this page opened.") {
+                    if addons.catalogState == .loading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Refresh") { addons.refreshCatalog() }
+                    }
+                }
                 SettingsRow("Install From File", detail: "A zip with an add-on in it.") {
                     Button("Choose…") { chooseFile() }
                 }
