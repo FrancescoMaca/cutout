@@ -73,16 +73,6 @@ fi
 rm -rf build/Cutout.app
 cp -R build/DerivedData/Build/Products/Release/Cutout.app build/Cutout.app
 
-# The small program that runs as root to control the fans. Xcode doesn't build it.
-mkdir -p build/Cutout.app/Contents/Helpers
-HELPER=build/Cutout.app/Contents/Helpers/cutout-fan-helper
-if ! xcrun swiftc -O -target "$(uname -m)-apple-macos14.6" -o "$HELPER" \
-        Helper/main.swift Helper/FanHelper.swift Helper/FanHardware.swift Helper/FanService.swift \
-        Cutout/Features/SystemMonitor/SMC.swift Cutout/Features/Fans/FanProtocol.swift; then
-    echo "Building the fan helper failed."
-    exit 1
-fi
-
 # Sees the players macOS doesn't call current (see PlayerWatch.m). Xcode doesn't build it either.
 WATCH=build/Cutout.app/Contents/Resources/PlayerWatch.dylib
 if ! xcrun clang -dynamiclib -fobjc-arc -O2 -target "$(uname -m)-apple-macos14.6" \
@@ -109,7 +99,6 @@ IDENTITY=$(find_identity "Cutout Dev")
 [ -n "$IDENTITY" ] || IDENTITY=$(find_identity "Apple Development" -v)
 
 # Adding the helper means signing again, even without a certificate ("-" is the local signature).
-codesign --force --sign "${IDENTITY:--}" "$HELPER"
 codesign --force --sign "${IDENTITY:--}" "$WATCH"
 [ -f build/Cutout.app/Contents/Resources/CutoutWebP.dylib ] \
     && codesign --force --sign "${IDENTITY:--}" build/Cutout.app/Contents/Resources/CutoutWebP.dylib

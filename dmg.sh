@@ -26,7 +26,6 @@ APP=build/Cutout.app
 if [ -n "$DEVELOPER_ID" ]; then
     # Same order as build.sh: the inner pieces first, then the app with its entitlements.
     echo "Signing with $DEVELOPER_ID"
-    codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$APP/Contents/Helpers/cutout-fan-helper"
     codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$APP/Contents/Resources/PlayerWatch.dylib"
     codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
     codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" --entitlements Cutout/Cutout.entitlements "$APP"

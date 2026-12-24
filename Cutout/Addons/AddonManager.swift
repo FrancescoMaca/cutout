@@ -22,12 +22,17 @@ enum AddonIDs {
 final class AddonHost: NSObject, CutoutAddonHost {
     var screen: () -> NSScreen? = { nil }
     var pinnedSpace: () -> PinnedSpace? = { nil }
+    var island: () -> IslandModel? = { nil }
 
     func islandScreen() -> NSScreen? { screen() }
 
     func pinToIslandSpace(_ window: NSWindow) { pinnedSpace()?.pin(window) }
 
     func log(_ message: String) { NSLog("[add-on] %@", message) }
+
+    func holdIslandOpen() { island()?.holdOpen = true }
+
+    func releaseIslandHold() { island()?.releaseKeyboardHold() }
 }
 
 @MainActor
@@ -58,6 +63,22 @@ final class AddonManager: ObservableObject {
         let sha256: String
     }
 
+    /// One thing an add-on puts in the island.
+    struct Contribution: Identifiable, Equatable {
+        let addonID: String
+        let slot: String
+        /// What the add-on knows it by.
+        let contributionID: String
+        let title: String
+        let symbol: String
+        /// The page of the System page it belongs to, for its controls.
+        let page: String
+        let size: CGSize
+
+        var id: String { key }
+        var key: String { "\(addonID)/\(contributionID)" }
+    }
+
     private struct CatalogIndex: Decodable { let addons: [CatalogEntry] }
 
     enum CatalogState: Equatable {
@@ -76,6 +97,8 @@ final class AddonManager: ObservableObject {
     let host = AddonHost()
 
     @Published private(set) var installed: [Installed] = []
+    /// What the installed add-ons add to the island.
+    @Published private(set) var contributions: [Contribution] = []
     @Published private(set) var catalog: [CatalogEntry] = []
     @Published private(set) var catalogState: CatalogState = .idle
     /// Add-ons being downloaded or removed right now.
@@ -87,6 +110,7 @@ final class AddonManager: ObservableObject {
     private struct Running {
         let addon: CutoutAddon
         let schema: [[String: Any]]
+        let contributions: [Contribution]
     }
 
     private var running: [String: Running] = [:]
@@ -104,6 +128,7 @@ final class AddonManager: ObservableObject {
             do { try load(url) } catch { NSLog("Add-on %@ wasn't loaded: %@", url.lastPathComponent, "\(error)") }
         }
         sortInstalled()
+        publishContributions()
     }
 
     /// Cutout is quitting.
@@ -119,6 +144,35 @@ final class AddonManager: ObservableObject {
     func settingsState(for id: String) -> [String: Any] { running[id]?.addon.settingsState() ?? [:] }
 
     func perform(_ action: String, on id: String) { running[id]?.addon.perform(action: action) }
+
+    /// The contributions to a slot, in the order the add-ons were loaded.
+    func contributions(to slot: String, page: String? = nil) -> [Contribution] {
+        contributions.filter { $0.slot == slot && (page == nil || $0.page == page) }
+    }
+
+    /// The view an add-on made for one of its contributions. Nothing if it has none.
+    func view(for contribution: Contribution) -> AnyView {
+        running[contribution.addonID]?.addon.view?(for: contribution.contributionID) as? AnyView ?? AnyView(EmptyView())
+    }
+
+    /// Rebuilds what is shown from what is running: the island's menu pages and the slots of other pages.
+    private func publishContributions() {
+        contributions = installed.flatMap { running[$0.id]?.contributions ?? [] }
+        IslandTab.addonTabs = contributions.filter { $0.slot == AddonContribution.tab }.map {
+            AddonTab(id: $0.key, title: $0.title, symbolName: $0.symbol, size: $0.size)
+        }
+    }
+
+    private static func contributions(from raw: [[String: Any]], addonID: String) -> [Contribution] {
+        raw.compactMap { item in
+            guard let slot = item["slot"] as? String, let id = item["id"] as? String else { return nil }
+            return Contribution(
+                addonID: addonID, slot: slot, contributionID: id, title: item["title"] as? String ?? "",
+                symbol: item["symbol"] as? String ?? "puzzlepiece.extension.fill",
+                page: item["page"] as? String ?? "",
+                size: CGSize(width: (item["width"] as? Double) ?? 480, height: (item["height"] as? Double) ?? 260))
+        }
+    }
 
     func isInstalled(_ id: String) -> Bool { installed.contains { $0.id == id } }
 
@@ -156,7 +210,8 @@ final class AddonManager: ObservableObject {
             guard let addon = type.init() as? CutoutAddon else { throw LoadError.notAnAddon }
             addon.start(host: host)
             schema = addon.settingsPage()
-            running[id] = Running(addon: addon, schema: schema)
+            let contributions = Self.contributions(from: addon.contributions?() ?? [], addonID: id)
+            running[id] = Running(addon: addon, schema: schema, contributions: contributions)
             resident[id] = version
         } else {
             schema = running[id]?.schema ?? []
@@ -172,6 +227,7 @@ final class AddonManager: ObservableObject {
                 .compactMap { $0["title"] as? String })
         installed.removeAll { $0.id == id }
         installed.append(entry)
+        publishContributions()
         return entry
     }
 
@@ -317,6 +373,7 @@ final class AddonManager: ObservableObject {
 
         let entry = try load(destination)
         sortInstalled()
+        publishContributions()
         // The old code of an add-on that was already running stays in memory until Cutout restarts.
         if hadOld, let version = resident[newID], version != entry.version { restartNeeded = true }
     }
@@ -349,6 +406,7 @@ final class AddonManager: ObservableObject {
         running[id] = nil
         try? FileManager.default.removeItem(at: entry.url)
         installed.removeAll { $0.id == id }
+        publishContributions()
         message = nil
     }
 

@@ -24,7 +24,6 @@ final class AppEnvironment {
     lazy var projects = ProjectManager(settings: settings)
     lazy var weather = WeatherManager(settings: settings)
     let monitor = SystemMonitor()
-    let fans = FanController()
     let bluetooth = BluetoothManager()
     let keepAwake = KeepAwakeManager()
     let mediaKeys = MediaKeyInterceptor()
@@ -87,7 +86,6 @@ final class AppEnvironment {
         projects.start()
         settings.addPrompterToSavedMenu()
         settings.addPasswordsToSavedMenu()
-        fans.restore()
         settings.$enableClipboard
             .removeDuplicates()
             .sink { [weak self] enabled in
@@ -206,7 +204,6 @@ final class AppEnvironment {
         projects.stop()
         bluetooth.stop()
         monitor.stopAll()
-        fans.shutDown()
         camera.stop()
         notifications.stop()
         calls.stop()

@@ -35,8 +35,6 @@ final class FanController: ObservableObject {
         case tooHot
     }
 
-    /// Whether the System page is showing the fans.
-    @Published var showsFans = false
     @Published private(set) var mode: Mode = .auto {
         didSet { stayAwake(mode != .auto) }
     }

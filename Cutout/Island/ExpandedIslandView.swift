@@ -6,6 +6,7 @@ struct ExpandedIslandView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var settings: SettingsManager
     @ObservedObject var fileJobs: FileJobCenter
+    @ObservedObject var addons: AddonManager
     let layout: IslandLayout
 
     @Namespace private var tabSelection
@@ -16,6 +17,7 @@ struct ExpandedIslandView: View {
         self.model = model
         self.settings = model.environment.settings
         self.fileJobs = model.environment.fileJobs
+        self.addons = model.environment.addons
         self.layout = layout
     }
 
@@ -156,7 +158,7 @@ struct ExpandedIslandView: View {
         case .weather:
             WeatherTabView(manager: environment.weather, model: model)
         case .system:
-            SystemTabView(monitor: environment.monitor, fans: environment.fans, model: model)
+            SystemTabView(monitor: environment.monitor, addons: environment.addons)
         case .devices:
             DevicesTabView(manager: environment.bluetooth)
         case .actions:
@@ -166,6 +168,11 @@ struct ExpandedIslandView: View {
             QuickLaunchTabView(model: model)
         case .customize:
             CustomizeTabView(model: model)
+        default:
+            // A page an add-on brought.
+            if let page = addons.contributions(to: AddonContribution.tab).first(where: { $0.key == activeTab.rawValue }) {
+                addons.view(for: page)
+            }
         }
     }
 }

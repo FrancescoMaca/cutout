@@ -98,7 +98,7 @@ actor FanHelperLink {
     /// Asks for an administrator password.
     func install() async throws {
         stop()
-        let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/cutout-fan-helper")
+        let bundled = Bundle(for: FanBundleToken.self).bundleURL.appendingPathComponent("Contents/Helpers/cutout-fan-helper")
         guard FileManager.default.isExecutableFile(atPath: bundled.path) else {
             throw FanLinkError.missingHelper
         }
@@ -175,3 +175,6 @@ actor FanHelperLink {
         throw FanLinkError.needsHelper
     }
 }
+
+/// Something in this add-on's bundle to find the bundle by, since it isn't Cutout's own.
+private final class FanBundleToken {}

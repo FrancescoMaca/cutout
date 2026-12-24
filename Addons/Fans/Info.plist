@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.swondi.cutout.addon.fans</string>
+	<key>CFBundleName</key>
+	<string>Fans</string>
+	<key>CFBundleExecutable</key>
+	<string>Fans</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>NSPrincipalClass</key>
+	<string>CutoutFansAddon</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.6</string>
+	<key>CutoutAddonAPIVersion</key>
+	<integer>1</integer>
+	<key>CutoutAddonSummary</key>
+	<string>Take over the fans: set their speed yourself or follow a temperature curve. Adds a Fans page to System.</string>
+	<key>CutoutAddonSymbol</key>
+	<string>fanblades.fill</string>
+	<key>CutoutAddonColor</key>
+	<string>cyan</string>
+</dict>
+</plist>

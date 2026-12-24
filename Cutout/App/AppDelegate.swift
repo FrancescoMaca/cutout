@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment.network.start()
         environment.startFeatures()
         environment.addons.host.screen = { [weak self] in self?.windowController.currentScreen() }
+        environment.addons.host.island = { [weak self] in self?.model }
         environment.addons.host.pinnedSpace = { [weak self] in self?.windowController.pinnedSpace }
         environment.addons.start()
 

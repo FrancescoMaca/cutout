@@ -207,6 +207,7 @@ struct IslandLayout {
         case .actions: return CGSize(width: 540, height: 304)
         case .launch: return CGSize(width: 540, height: 250)
         case .customize: return CGSize(width: 480, height: 320)
+        default: return tab.addon?.size ?? CGSize(width: 480, height: 260)
         }
     }
 

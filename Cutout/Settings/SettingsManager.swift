@@ -349,6 +349,7 @@ final class SettingsManager: ObservableObject {
         case .system: return enableSystemMonitor
         case .devices: return enableBluetooth
         case .actions: return enableQuickActions
+        default: return tab.addon != nil
         }
     }
 

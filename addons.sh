@@ -40,10 +40,12 @@ for DIR in Addons/*/; do
     if ! xcrun swiftc -emit-library -module-name "$NAME" -parse-as-library -default-isolation MainActor \
             -suppress-warnings -O -target "$(uname -m)-apple-macos14.6" -Xlinker -bundle \
             -o "$BUNDLE/Contents/MacOS/$NAME" \
-            Cutout/Addons/AddonAPI.swift $SHARED $(find "$DIR" -name '*.swift'); then
+            Cutout/Addons/AddonAPI.swift $SHARED $(find "$DIR" -name '*.swift' -not -path '*/Helper/*'); then
         echo "Building the $NAME add-on failed."
         exit 1
     fi
+    # Anything the add-on carries besides its code, such as a helper program, is made first.
+    [ -f "$DIR/extra.sh" ] && sh "$DIR/extra.sh" "$BUNDLE" "$IDENTITY"
     codesign --force --sign "${IDENTITY:--}" "$BUNDLE"
 
     PLIST="$BUNDLE/Contents/Info.plist"

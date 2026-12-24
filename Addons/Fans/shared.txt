@@ -1,0 +1,5 @@
+Cutout/Features/SystemMonitor/SMC.swift
+Cutout/Features/SystemMonitor/CoolingSensors.swift
+Cutout/Views/Shared/IslandSegmentedSwitch.swift
+Cutout/Views/Shared/IslandControlButtonStyle.swift
+Cutout/Views/Shared/PanelComponents.swift

@@ -6,59 +6,10 @@
 import SwiftUI
 import Combine
 
-/// A row of choices in a capsule, with a highlight that slides to the chosen one.
-struct IslandSegmentedSwitch<Option: Hashable>: View {
-    private let options: [Option]
-    private let selection: Option
-    private let segmentWidth: CGFloat
-    private let title: (Option) -> String
-    private let onSelect: (Option) -> Void
-    @Namespace private var highlight
-
-    init(options: [Option], selection: Option, segmentWidth: CGFloat,
-         title: @escaping (Option) -> String, onSelect: @escaping (Option) -> Void) {
-        self.options = options
-        self.selection = selection
-        self.segmentWidth = segmentWidth
-        self.title = title
-        self.onSelect = onSelect
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(options, id: \.self) { option in
-                let isSelected = selection == option
-
-                Button {
-                    onSelect(option)
-                } label: {
-                    Text(title(option))
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(isSelected ? 1 : 0.55))
-                        .frame(width: segmentWidth, height: 24)
-                        .background {
-                            if isSelected {
-                                Capsule()
-                                    .fill(.white.opacity(0.17))
-                                    .matchedGeometryEffect(id: "highlight", in: highlight)
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(IslandControlButtonStyle(pressedScale: 0.95, hoverScale: 1, hoverBackgroundOpacity: 0))
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        .padding(3)
-        .background(.white.opacity(0.07), in: Capsule())
-        .animation(IslandModel.hoverSpring, value: selection)
-    }
-}
-
 /// The part of the System page under the live readings: what is being done with the fans.
 struct FanControlView: View {
     @ObservedObject var fans: FanController
-    let model: IslandModel
+    let host: CutoutAddonHost
     let reading: CoolingReading?
 
     private var readings: [FanReading] { reading?.fans ?? [] }
@@ -189,7 +140,7 @@ struct FanControlView: View {
                 .foregroundStyle(.white.opacity(0.6))
                 .frame(width: 40, alignment: .leading)
 
-            FanSlider(fraction: fan.maximum > 0 ? speed / fan.maximum : 0, model: model) { fraction in
+            FanSlider(fraction: fan.maximum > 0 ? speed / fan.maximum : 0, host: host) { fraction in
                 fans.setManual(fraction, fan: position)
             }
             .accessibilityLabel("Fan \(position + 1) speed")
@@ -232,7 +183,7 @@ struct FanControlView: View {
                 }
             }
 
-            FanCurveGraph(fans: fans, model: model, maximum: readings.first?.maximum ?? 0, warning: warning)
+            FanCurveGraph(fans: fans, host: host, maximum: readings.first?.maximum ?? 0, warning: warning)
                 .panelCard()
         }
     }
@@ -263,7 +214,7 @@ private struct WaitingForFans: View {
 /// A slider from stopped to full speed. The island stays open while it's dragged.
 private struct FanSlider: View {
     let fraction: Double
-    let model: IslandModel
+    let host: CutoutAddonHost
     let onChange: (Double) -> Void
 
     var body: some View {
@@ -289,10 +240,10 @@ private struct FanSlider: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        model.holdOpen = true
+                        host.holdIslandOpen()
                         onChange(min(max((value.location.x - 8) / travel, 0), 1))
                     }
-                    .onEnded { _ in model.releaseKeyboardHold() }
+                    .onEnded { _ in host.releaseIslandHold() }
             )
         }
         .frame(height: 22)
@@ -302,7 +253,7 @@ private struct FanSlider: View {
 /// The fan curve, with points that can be dragged. Temperature runs across and speed runs up.
 private struct FanCurveGraph: View {
     @ObservedObject var fans: FanController
-    let model: IslandModel
+    let host: CutoutAddonHost
     /// The first fan's fastest speed, for showing speeds in rpm.
     let maximum: Double
     let warning: String?
@@ -331,7 +282,7 @@ private struct FanCurveGraph: View {
         .overlay(alignment: .topLeading) { buttons }
         .overlay(alignment: .bottomTrailing) { caption }
         .onDisappear {
-            if isPressed { model.releaseKeyboardHold() }
+            if isPressed { host.releaseIslandHold() }
         }
     }
 
@@ -416,7 +367,7 @@ private struct FanCurveGraph: View {
             .onChanged { value in
                 if !isPressed {
                     isPressed = true
-                    model.holdOpen = true
+                    host.holdIslandOpen()
                     dragged = nearest(value.startLocation, in: plot)
                     if let dragged { selected = dragged }
                 }
@@ -432,7 +383,7 @@ private struct FanCurveGraph: View {
                 isPressed = false
                 dragged = nil
                 fans.saveCurve()
-                model.releaseKeyboardHold()
+                host.releaseIslandHold()
             }
     }
 

@@ -350,7 +350,7 @@ Cutout/
   Settings/   the settings window: shared Components, one file per page in Pages
   Views/
 Tests/        the password vault's tests, run by build.sh
-Helper/       the fan helper that runs as root, built by build.sh and installed on first use
+Addons/       the add-ons (Spotlight, Fans), each built by addons.sh; Fans carries the helper that runs as root
 ```
 
 Credits and licenses are in `NOTICE.md`.

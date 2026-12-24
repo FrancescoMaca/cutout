@@ -3,42 +3,56 @@ import Combine
 
 struct SystemTabView: View {
     @ObservedObject var monitor: SystemMonitor
-    @ObservedObject var fans: FanController
-    let model: IslandModel
+    @ObservedObject var addons: AddonManager
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    /// "monitor", or the key of a page an add-on brought.
+    @State private var page = Self.monitorPage
 
+    private static let monitorPage = "monitor"
     private static let spacing: CGFloat = 8
     private static let coolingHeight: CGFloat = 52
     private static let networkHeight: CGFloat = 28
     private static let pageSpring = Animation.spring(response: 0.38, dampingFraction: 0.9)
 
+    /// The pages add-ons put beside Monitor. With none, there is only Monitor and no switch.
+    private var extraPages: [AddonManager.Contribution] {
+        addons.contributions(to: AddonContribution.systemPage)
+    }
+
+    /// The page showing. An add-on's page is gone with the add-on.
+    private var currentPage: String {
+        extraPages.contains { $0.key == page } ? page : Self.monitorPage
+    }
+
     var body: some View {
         VStack(spacing: 10) {
-            topBar
-                .frame(height: 30)
+            if !extraPages.isEmpty {
+                topBar
+                    .frame(height: 30)
+            }
 
             pages
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 14)
-        .onAppear {
-            monitor.setSampling(true, for: .tab)
-            fans.lookForOtherFanApps()
-        }
+        .onAppear { monitor.setSampling(true, for: .tab) }
         .onDisappear { monitor.setSampling(false, for: .tab) }
     }
 
-    /// The two pages lie on top of each other, so neither pushes the other around while one
-    /// fades into the next. The cooling card is on both, so it is drawn once, over a gap each
+    /// The pages lie on top of each other, so neither pushes the other around while one
+    /// fades into the next. The cooling card is on all of them, so it is drawn once, over a gap each
     /// page leaves for it, and glides from one place to the other.
     private var pages: some View {
-        ZStack(alignment: .top) {
-            if fans.showsFans {
+        let showsMonitor = currentPage == Self.monitorPage
+
+        return ZStack(alignment: .top) {
+            if !showsMonitor, let extra = extraPages.first(where: { $0.key == currentPage }) {
                 VStack(spacing: Self.spacing) {
                     coolingGap
-                    FanControlView(fans: fans, model: model, reading: monitor.cooling)
+                    addons.view(for: extra)
                 }
+                .id(extra.key)
                 .transition(pageTransition(from: 14))
             } else {
                 readings
@@ -51,13 +65,13 @@ struct SystemTabView: View {
                 // On Monitor, only the network row is under it.
                 let monitorTop = geo.size.height - Self.coolingHeight - Self.spacing - Self.networkHeight
 
-                CoolingCard(reading: monitor.cooling)
+                CoolingCard(reading: monitor.cooling, addons: addons)
                     .frame(height: Self.coolingHeight)
-                    .offset(y: fans.showsFans ? 0 : max(monitorTop, 0))
+                    .offset(y: showsMonitor ? max(monitorTop, 0) : 0)
             }
             .allowsHitTesting(false)
         }
-        .animation(reduceMotion ? .easeInOut(duration: 0.15) : Self.pageSpring, value: fans.showsFans)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : Self.pageSpring, value: currentPage)
     }
 
     private var coolingGap: some View {
@@ -74,36 +88,25 @@ struct SystemTabView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 0) {
-            IslandSegmentedSwitch(options: [false, true], selection: fans.showsFans, segmentWidth: 68,
-                                  title: { $0 ? "Fans" : "Monitor" }) { showsFans in
-                fans.lookForOtherFanApps()
-                fans.showsFans = showsFans
-            }
+        let options = [Self.monitorPage] + extraPages.map(\.key)
+
+        return HStack(spacing: 0) {
+            IslandSegmentedSwitch(options: options, selection: currentPage, segmentWidth: 68,
+                                  title: { key in extraPages.first { $0.key == key }?.title ?? "Monitor" }) { page = $0 }
 
             Spacer(minLength: 8)
 
+            // What the add-on of the page showing has to say or to offer.
             ZStack(alignment: .trailing) {
-                if fans.showsFans {
-                    let hasNoFans = monitor.cooling?.fans.isEmpty == true
-
-                    IslandSegmentedSwitch(options: FanController.Mode.allCases, selection: fans.mode,
-                                          segmentWidth: 62, title: { $0.title }) { mode in
-                        fans.lookForOtherFanApps()
-                        fans.select(mode)
+                if currentPage == Self.monitorPage {
+                    ForEach(addons.contributions(to: AddonContribution.systemStatus)) { addons.view(for: $0) }
+                } else {
+                    ForEach(addons.contributions(to: AddonContribution.systemControls, page: currentPage)) {
+                        addons.view(for: $0)
                     }
-                    .disabled(hasNoFans)
-                    .opacity(hasNoFans ? 0.4 : 1)
-                    .transition(.opacity)
-                } else if fans.mode != .auto {
-                    // A reminder that the fans aren't left to macOS.
-                    Label("Fans: \(fans.mode.title)", systemImage: "fanblades.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.cyan)
-                        .transition(.opacity)
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: fans.showsFans)
+            .animation(.easeInOut(duration: 0.2), value: currentPage)
         }
     }
 
@@ -197,28 +200,27 @@ struct SystemTabView: View {
     }
 }
 
-/// Temperatures on the left, then each fan with how fast it is going, out of its fastest.
+/// Temperatures on the left, then whatever add-ons show beside them, such as each fan and how fast
+/// it is going.
 private struct CoolingCard: View {
     let reading: CoolingReading?
+    @ObservedObject var addons: AddonManager
 
     var body: some View {
+        let extras = addons.contributions(to: AddonContribution.systemCooling)
+
         HStack(spacing: 14) {
             temperature("CPU temp", reading?.cpuTemperature)
             temperature("GPU temp", reading?.gpuTemperature)
 
-            Rectangle()
-                .fill(.white.opacity(0.12))
-                .frame(width: 1, height: 28)
-
-            if let fans = reading?.fans, !fans.isEmpty {
-                ForEach(fans, id: \.index) { fan in
-                    gauge(fan, name: fans.count > 1 ? "Fan \(fan.index + 1)" : "Fan")
-                }
+            if extras.isEmpty {
+                Spacer(minLength: 0)
             } else {
-                Text(reading == nil ? "Reading sensors…" : "No fan readings")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .frame(maxWidth: .infinity)
+                Rectangle()
+                    .fill(.white.opacity(0.12))
+                    .frame(width: 1, height: 28)
+
+                ForEach(extras) { addons.view(for: $0) }
             }
         }
         .padding(.horizontal, 12)
@@ -237,33 +239,6 @@ private struct CoolingCard: View {
                 .foregroundStyle((degrees ?? 0) >= 90 ? Color.orange : .white)
         }
         .fixedSize()
-    }
-
-    private func gauge(_ fan: FanReading, name: String) -> some View {
-        let fraction = fan.maximum > 0 ? min(max(fan.speed / fan.maximum, 0), 1) : 0
-
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
-                Text(name)
-                    .foregroundStyle(.white.opacity(0.5))
-                Spacer(minLength: 2)
-                Text(fan.speed < 1 ? "Off" : "\(Int(fan.speed.rounded())) rpm")
-                    .monospacedDigit()
-            }
-            .font(.system(size: 10.5, weight: .semibold))
-            .lineLimit(1)
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.1))
-                    Capsule()
-                        .fill(Color.cyan)
-                        .frame(width: fan.speed < 1 ? 0 : max(5, geo.size.width * fraction))
-                }
-            }
-            .frame(height: 4)
-        }
-        .frame(maxWidth: .infinity)
     }
 }
 

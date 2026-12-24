@@ -29,6 +29,10 @@ protocol CutoutAddonHost: NSObjectProtocol {
     /// Lets a window sit above the island, in the island's own space.
     func pinToIslandSpace(_ window: NSWindow)
     func log(_ message: String)
+    /// Keeps the island from closing, for as long as a drag or a text entry goes on.
+    func holdIslandOpen()
+    /// Lets the island close again.
+    func releaseIslandHold()
 }
 
 /// The class an add-on's bundle names as its principal class.
@@ -47,6 +51,30 @@ protocol CutoutAddon: NSObjectProtocol {
     func perform(action: String)
     /// The add-on is being removed for good, not just stopped: undo anything left changed.
     @objc optional func uninstall()
+    /// What the add-on adds to the island, as `AddonContribution` describes. Called once.
+    @objc optional func contributions() -> [[String: Any]]
+    /// The SwiftUI view (an `AnyView`) for one of its contributions, by id. It is asked for again
+    /// whenever the place that shows it redraws, so it should be cheap to make: keep state in
+    /// objects the add-on owns, not in the view.
+    @objc optional func view(for id: String) -> Any?
+}
+
+/// What an add-on can put in the island. A contribution is a dictionary with a "slot", an "id" that
+/// the add-on will be asked for a view by, and what that slot needs:
+///
+///     tab              title, symbol, width, height   a page of its own, which the user can put in the menu
+///     system.page      title                          another page beside Monitor on the System page
+///     system.controls  page                           what sits at the top right of that page
+///     system.status    -                              a note at the top right while Monitor shows
+///     system.cooling   -                              beside the temperatures in the cooling card
+///
+/// Without the add-on none of these exist, and the places that would show them don't either.
+enum AddonContribution {
+    static let tab = "tab"
+    static let systemPage = "system.page"
+    static let systemControls = "system.controls"
+    static let systemStatus = "system.status"
+    static let systemCooling = "system.cooling"
 }
 
 /// How an add-on describes its settings page. A page is an array of sections:
