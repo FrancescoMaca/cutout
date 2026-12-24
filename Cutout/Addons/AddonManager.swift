@@ -291,7 +291,9 @@ final class AddonManager: ObservableObject {
         catalogState = .loading
         Task {
             do {
-                let (data, response) = try await URLSession.shared.data(from: url)
+                // Always asks again: GitHub lets the list be cached for minutes, which hides a new add-on.
+                let (data, response) = try await URLSession.shared.data(for: URLRequest(
+                    url: url, cachePolicy: .reloadIgnoringLocalCacheData))
                 if let http = response as? HTTPURLResponse, http.statusCode != 200 {
                     throw URLError(.badServerResponse)
                 }
