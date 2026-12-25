@@ -72,7 +72,7 @@ struct DisplayPrefs: Codable, Equatable {
     var maxPillWidth: Double = 220
     /// 0 rounds it all the way.
     var cornerRadius: Double = 0
-    var padding: Double = 10
+    var padding: Double = 16
     var topOffset: Double = 6
 
     // Live activities

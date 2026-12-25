@@ -548,7 +548,8 @@ struct IslandView: View {
             Group {
                 if idle.hasItems || !idle.activities.isEmpty || idle.showsKeepAwake {
                     IdleItemsView(model: model, arrangement: idle, size: size,
-                                  hoverOffsetY: hoverOffset, trackProgress: trackProgress)
+                                  hoverOffsetY: hoverOffset, trackProgress: trackProgress,
+                                  edgeInset: layout.pill.map { CGFloat($0.padding) })
                 } else if let pill = layout.pill, !model.isTucked {
                     restingContent(pill)
                 }

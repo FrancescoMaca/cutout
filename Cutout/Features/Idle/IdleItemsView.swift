@@ -10,6 +10,8 @@ struct IdleItemsView: View {
     let size: CGSize
     let hoverOffsetY: CGFloat
     let trackProgress: CGFloat?
+    /// Space between the content and the island's edge. Pills set their own.
+    var edgeInset: CGFloat? = nil
 
     @ObservedObject private var settings: SettingsManager
     @ObservedObject private var music: MusicManager
@@ -17,7 +19,8 @@ struct IdleItemsView: View {
     @ObservedObject private var calls: CallMonitor
 
     init(model: IslandModel, arrangement: IdleArrangement, size: CGSize,
-         hoverOffsetY: CGFloat, trackProgress: CGFloat?) {
+         hoverOffsetY: CGFloat, trackProgress: CGFloat?, edgeInset: CGFloat? = nil) {
+        self.edgeInset = edgeInset
         self.model = model
         self.arrangement = arrangement
         self.size = size
@@ -48,7 +51,7 @@ struct IdleItemsView: View {
                 ForEach(arrangement.slots(on: .right), id: \.self) { slot($0, on: .right) }
             }
         }
-        .padding(.horizontal, arrangement.soloActivity == .music && !arrangement.hasItems ? 10 : 12)
+        .padding(.horizontal, edgeInset ?? (arrangement.soloActivity == .music && !arrangement.hasItems ? 10 : 12))
         .frame(width: size.width, height: size.height)
         .animation(model.resizeAnimation, value: arrangement.activities)
         .offset(y: hoverOffsetY)
