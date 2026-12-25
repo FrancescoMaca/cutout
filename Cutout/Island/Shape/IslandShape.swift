@@ -88,8 +88,9 @@ nonisolated struct IslandShape: Shape {
     /// The floating island: the same body without the ears, rounded all the way round.
     private func pill(in rect: CGRect, radius requested: CGFloat) -> Path {
         let body = rect.insetBy(dx: min(cornerRadius, rect.width / 2), dy: 0)
-        let natural = max(cornerRadius, 12) * 1.6
-        let radius = min(requested > 0 ? max(requested, cornerRadius) : natural, body.height / 2, body.width / 2)
+        // Round all the way while small, but never rounder than this once it grows, or it cuts into what it holds.
+        let natural: CGFloat = 20
+        let radius = min(requested > 0 ? requested : natural, body.height / 2, body.width / 2)
         return RoundedRectangle(cornerRadius: max(radius, 0), style: .continuous).path(in: body)
     }
 }
