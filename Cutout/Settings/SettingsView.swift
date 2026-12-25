@@ -16,6 +16,7 @@ struct SettingsView: View {
     let testing: TestingCenter
     let projects: ProjectManager
     @ObservedObject var addons: AddonManager
+    @ObservedObject var displays: DisplayStore
 
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
@@ -25,7 +26,7 @@ struct SettingsView: View {
          discord: DiscordManager, claude: ClaudeHookIntegrationManager,
          codex: CodexHookIntegrationManager, cursor: CursorHookIntegrationManager,
          testing: TestingCenter, projects: ProjectManager,
-         addons: AddonManager) {
+         addons: AddonManager, displays: DisplayStore) {
         self.navigation = navigation
         self.settings = settings
         self.weather = weather
@@ -40,6 +41,7 @@ struct SettingsView: View {
         self.testing = testing
         self.projects = projects
         self.addons = addons
+        self.displays = displays
     }
 
     var body: some View {
@@ -59,6 +61,8 @@ struct SettingsView: View {
         switch navigation.category {
         case .general:
             GeneralSettingsPage(settings: settings)
+        case .displays:
+            DisplaysSettingsPage(settings: settings, displays: displays)
         case .customization:
             AppearanceSettingsPage(settings: settings)
         case .idle:

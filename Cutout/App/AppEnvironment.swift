@@ -40,6 +40,7 @@ final class AppEnvironment {
     let discord = DiscordManager()
     lazy var testing = TestingCenter(environment: self)
     let addons = AddonManager()
+    let displays = DisplayStore()
 
     private lazy var settingsWindow = SettingsWindowController(environment: self)
     /// The island, set once it exists.

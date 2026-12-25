@@ -16,7 +16,7 @@ enum OtherDisplays: String, CaseIterable, Identifiable {
     case pill
 
     var id: String { rawValue }
-    var title: String { self == .off ? "Nothing" : "Floating Pill" }
+    var title: String { self == .off ? "Only the Main Display" : "Every Display" }
 }
 
 /// What the island does when the pointer comes along the menu bar from either side, toward the
@@ -63,6 +63,9 @@ final class SettingsManager: ObservableObject {
     }
     @Published var otherDisplays = OtherDisplays(rawValue: SettingsManager.value("otherDisplays", "")) ?? .off {
         didSet { save(otherDisplays.rawValue, "otherDisplays") }
+    }
+    @Published var activityRouting = ActivityRouting(rawValue: SettingsManager.value("activityRouting", "")) ?? .follow {
+        didSet { save(activityRouting.rawValue, "activityRouting") }
     }
     @Published var menuBarYield = MenuBarYield(rawValue: SettingsManager.value("menuBarYield", "")) ?? .collapse {
         didSet { save(menuBarYield.rawValue, "menuBarYield") }

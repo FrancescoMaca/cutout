@@ -19,6 +19,20 @@ struct IslandView: View {
     @ObservedObject var fileJobs: FileJobCenter
     /// The display this window is on. The island is drawn on one display at a time.
     let displayID: CGDirectDisplayID
+    @State private var localHover = false
+
+    private var geo: IslandModel.DisplayGeometry {
+        model.displays[displayID] ?? IslandModel.DisplayGeometry(
+            closedHeight: model.closedHeight, idleWidth: model.idleWidth, hasHardwareNotch: model.hasHardwareNotch,
+            notchOverhang: model.notchOverhang, isPill: model.isPill)
+    }
+    /// An island on a display other than the one in use only shows what is going on, closed.
+    private var isMirror: Bool { model.activeDisplay != displayID }
+    private var mode: IslandMode { isMirror ? .closed : model.mode }
+    private var isHovered: Bool { isMirror ? localHover : model.isHovered }
+    private var activeDrag: IslandModel.Drag? { isMirror ? nil : model.drag }
+    /// This display's own animation speed.
+    private var resize: Animation? { model.resizeAnimation?.speed(geo.prefs.animationSpeed) }
 
     private var showsMusic: Bool { settings.showMusic && music.hasNowPlayingContent }
 
@@ -30,11 +44,20 @@ struct IslandView: View {
         return running
     }
 
+    /// The activities this display is to show, in its order of priority.
+    private func shown(_ running: [IdleArrangement.Activity]) -> [IdleArrangement.Activity] {
+        guard model.showsActivities(on: displayID) else { return [] }
+        // One for all displays leaves each one's own choices as they are, and ignores them.
+        if settings.activityRouting == .all { return running }
+        return geo.prefs.activities.compactMap { key in running.first { $0.key == key } }
+    }
+
     /// Calls, music and timers normally take over the closed island, as many at once as the
-    /// setting allows. Chosen items can stay beside them.
+    /// setting allows. Chosen items can stay beside them. A pill has no chosen items.
     private var idleArrangement: IdleArrangement {
         let limit = min(max(settings.maxLiveActivities, 1), IdleArrangement.maxActivities)
-        let activities = Array(runningActivities.prefix(limit))
+        let activities = Array(shown(runningActivities).prefix(limit))
+        if geo.isPill { return IdleArrangement(left: [], right: [], activities: activities, showsKeepAwake: false) }
         let showsItems = activities.isEmpty || settings.keepIdleItemsDuringActivity
 
         return IdleArrangement(
@@ -43,6 +66,14 @@ struct IslandView: View {
             activities: activities,
             showsKeepAwake: keepAwake.isActive && showsItems && activities.isEmpty
         ).fitted()
+    }
+
+    private var pillStyle: PillStyle? {
+        guard geo.isPill else { return nil }
+        let prefs = geo.prefs
+        return PillStyle(idle: prefs.idle, dotSize: CGFloat(prefs.dotSize), maxWidth: CGFloat(prefs.maxPillWidth),
+                         padding: CGFloat(prefs.padding),
+                         widgetWidth: IdleItem(rawValue: prefs.idleWidget)?.width ?? 50)
     }
 
     private func available(_ items: [IdleItem]) -> [IdleItem] {
@@ -57,12 +88,12 @@ struct IslandView: View {
 
     private var layout: IslandLayout {
         IslandLayout(
-            mode: model.mode,
-            closedHeight: model.closedHeight,
+            mode: mode,
+            closedHeight: geo.closedHeight,
             configuredWidth: CGFloat(settings.islandWidth),
-            idleWidth: model.idleWidth,
+            idleWidth: geo.idleWidth,
             idle: idleArrangement,
-            isHovered: model.isHovered,
+            isHovered: isHovered,
             showsVolumeSlider: model.showsMusicVolume && model.selectedTab == .music && showsMusic,
             showsAppVolume: music.routablePlayerID != nil
                 && !model.environment.addons.contributions(to: AddonContribution.musicVolume).isEmpty,
@@ -70,7 +101,7 @@ struct IslandView: View {
             showsMirror: model.showsMirror,
             showsLyrics: model.showsLyrics && model.selectedTab == .music && showsMusic
                 && lyrics.offersLyrics(),
-            showsLyricsStrip: lyrics.showsStrip && showsMusic,
+            showsLyricsStrip: lyrics.showsStrip && showsMusic && !geo.isPill,
             hasLyricsLines: lyrics.content != .off && showsMusic,
             hasMusicPlayer: showsMusic,
             timerCount: timer.items.count,
@@ -81,8 +112,9 @@ struct IslandView: View {
             isReadingPrompt: prompter.isReading && prompter.hasText,
             addonPageSize: model.addonPageSize,
             isTucked: model.isTucked,
-            hasHardwareNotch: model.hasHardwareNotch,
-            notchOverhang: model.notchOverhang,
+            hasHardwareNotch: geo.hasHardwareNotch,
+            pill: pillStyle,
+            notchOverhang: geo.notchOverhang,
             shelfRowsSetting: settings.shelfRows,
             hasJobStrip: fileJobs.visible != nil,
             hasShelfReport: fileJobs.report != nil
@@ -90,23 +122,19 @@ struct IslandView: View {
     }
 
     var body: some View {
-        if model.activeDisplay == displayID {
-            island
-        } else {
-            RestingIslandView(model: model, displayID: displayID)
-        }
+        island
     }
 
     @ViewBuilder
     private var island: some View {
         let layout = self.layout
-        let drag = model.drag
+        let drag = activeDrag
         let restLayout = layout.settled(as: .closed)
         let openLayout = layout.settled(as: .expanded)
         let (size, radius) = displayedShape(layout, rest: restLayout, open: openLayout, drag: drag)
         // 0 where the island is closed and 1 where it is open, as far along as it has got.
         let openness: CGFloat = drag.map { $0.opening ? $0.progress : 1 - $0.progress }
-            ?? (model.mode == .expanded ? 1 : 0)
+            ?? (mode == .expanded ? 1 : 0)
         let showsGlass = self.showsGlass(layout)
 
         ZStack(alignment: .top) {
@@ -115,32 +143,32 @@ struct IslandView: View {
 
             // The size of the resting island, which never moves. Whatever the island above it is
             // doing, the real notch's edges stay covered.
-            IslandShape(cornerRadius: backingRadius)
-                .fill(model.isPill ? .clear : .black)
+            IslandShape(cornerRadius: backingRadius, floating: geo.isPill ? CGFloat(geo.prefs.cornerRadius) : nil)
+                .fill(geo.isPill ? .clear : .black)
                 .frame(
-                    width: model.isTucked ? layout.size.width + 16 : model.idleWidth + 2 * backingRadius,
-                    height: model.isTucked ? layout.size.height : model.closedHeight
+                    width: model.isTucked ? layout.size.width + 16 : geo.idleWidth + 2 * backingRadius,
+                    height: model.isTucked ? layout.size.height : geo.closedHeight
                 )
                 .allowsHitTesting(false)
-                .animation(model.resizeAnimation, value: model.isTucked)
+                .animation(resize, value: model.isTucked)
 
             IslandGlassBackdrop(
                 width: size.width,
                 height: size.height,
                 cornerRadius: radius,
                 scale: layout.hoverScale,
-                top: model.closedHeight,
+                top: geo.closedHeight,
                 material: surfaceTheme(layout).material,
                 isShowing: showsGlass
             )
             // The frost fades out early on the way closed, as the dark core takes over. It is placed by
             // hand each frame and trails the island a little, which would show as a pale edge.
             .opacity(glassFade(openness))
-            .animation(model.resizeAnimation, value: glassFade(openness))
+            .animation(resize, value: glassFade(openness))
             // Timed exactly like the island, which it has to stay under.
-            .animation(model.resizeAnimation, value: size.width)
-            .animation(model.resizeAnimation, value: size.height)
-            .animation(model.resizeAnimation, value: radius)
+            .animation(resize, value: size.width)
+            .animation(resize, value: size.height)
+            .animation(resize, value: radius)
 
             IslandContainerView(
                 size: size,
@@ -151,7 +179,7 @@ struct IslandView: View {
                 if showsExpandedLayer(drag) && layout.tab == .weather && !model.isTucked {
                     // The sky sits over the island's own background and under the page.
                     WeatherBackdrop(weather: model.environment.weather, size: size,
-                                    cornerRadius: radius, solidHeight: model.closedHeight)
+                                    cornerRadius: radius, solidHeight: geo.closedHeight)
                         .transition(.opacity)
                 }
                 if !model.isTucked {
@@ -163,18 +191,18 @@ struct IslandView: View {
             .frame(width: size.width + radius * 2, height: size.height, alignment: .top)
             // Between closed and open, a soft dark core grows out from the middle, as on iOS.
             .modifier(OpenMorph(kind: .dark, openness: openness))
-            .clipShape(IslandShape(cornerRadius: radius))
+            .clipShape(IslandShape(cornerRadius: radius, floating: geo.isPill ? CGFloat(geo.prefs.cornerRadius) : nil))
             .overlay(alignment: .top) {
                 // The faint rim that brightens on hover over the empty notch.
                 if layout.usesIdleNotch {
                     RoundedRectangle(cornerRadius: radius)
-                        .strokeBorder(Color.white.opacity(model.isHovered ? 0.09 : 0.04), lineWidth: 1)
+                        .strokeBorder(Color.white.opacity(isHovered ? 0.09 : 0.04), lineWidth: 1)
                         .frame(width: size.width, height: size.height)
                         .allowsHitTesting(false)
                 }
             }
             .overlay(alignment: .top) {
-                if !model.isTucked, let color = settings.edgeColor.color(automatic: activityColor(layout)) {
+                if !model.isTucked, !geo.isPill, let color = settings.edgeColor.color(automatic: activityColor(layout)) {
                     IslandEdgeGlow(cornerRadius: radius, color: color)
                         .frame(width: size.width + radius * 2, height: size.height)
                         .transition(.asymmetric(insertion: .opacity, removal: .identity))
@@ -185,35 +213,43 @@ struct IslandView: View {
             .overlay(alignment: .bottom) { stripsLayer(layout) }
             .shadow(color: .black.opacity(model.isTucked ? 0 : 0.12), radius: 12)
             .scaleEffect(layout.hoverScale, anchor: .top)
-            .onHover { model.handleHover($0) }
+            .onHover { inside in
+                if isMirror {
+                    localHover = inside
+                    if inside { model.pointerReached(displayID) }
+                } else {
+                    model.handleHover(inside)
+                }
+            }
             .onDrop(of: [.fileURL], isTargeted: Binding(
                 get: { model.isDropTargeted },
                 set: { model.setDropTargeted($0) }
             )) { providers in
                 model.handleDrop(providers)
             }
-            .animation(model.resizeAnimation, value: size.width)
-            .animation(model.resizeAnimation, value: size.height)
-            .animation(model.resizeAnimation, value: radius)
+            .animation(resize, value: size.width)
+            .animation(resize, value: size.height)
+            .animation(resize, value: radius)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
         // A floating island hangs clear of the top edge.
-        .padding(.top, model.isPill ? IslandModel.pillGap : 0)
+        .padding(.top, geo.isPill ? CGFloat(geo.prefs.topOffset) : 0)
+        .environment(\.islandFloating, geo.isPill ? CGFloat(geo.prefs.cornerRadius) : nil)
         .preferredColorScheme(.dark)
     }
 
     /// The notch's own tight corners, where there is one to cover. Elsewhere the backing has to
     /// be as round as the island, or its corners would show around it.
     private var backingRadius: CGFloat {
-        model.hasHardwareNotch || model.isTucked ? 8 : 12
+        geo.hasHardwareNotch || model.isTucked ? 8 : 12
     }
 
     /// The color of what the island is showing: the thing in the middle of the preview or the
     /// open page, and otherwise the most important thing going on.
     private func activityColor(_ layout: IslandLayout) -> Color {
         let shown: IdleArrangement.Activity?
-        switch (model.mode, layout.tab) {
+        switch (mode, layout.tab) {
         case (.peek, _):
             switch layout.peekContent {
             case .call: shown = .call
@@ -238,7 +274,7 @@ struct IslandView: View {
     /// What the open island is drawn on right now. The playing song can have a look of its own.
     private func surfaceTheme(_ layout: IslandLayout) -> IslandTheme {
         let showsSong: Bool
-        switch model.mode {
+        switch mode {
         case .expanded: showsSong = layout.tab == .music
         case .peek: showsSong = layout.peekContent == .music
         default: showsSong = false
@@ -248,22 +284,22 @@ struct IslandView: View {
 
     /// Whether the island is somewhere that gets glass.
     private func showsGlass(_ layout: IslandLayout) -> Bool {
-        let isOpen = model.mode == .expanded || (model.mode == .peek && settings.glassOnPreview)
+        let isOpen = mode == .expanded || (mode == .peek && settings.glassOnPreview)
         // With Reduce transparency on, the blur turns flat gray, so the island stays black.
         let isAllowed = !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        return surfaceTheme(layout).isGlass && isOpen && isAllowed && !model.isTucked
+        return surfaceTheme(layout).isGlass && isOpen && isAllowed && !model.isTucked && !geo.isPill
     }
 
     private func glass(_ layout: IslandLayout, isShowing: Bool) -> IslandGlass? {
         let theme = surfaceTheme(layout)
-        guard theme.isGlass else { return nil }
+        guard theme.isGlass, !geo.isPill else { return nil }
         return IslandGlass(theme: theme, clarity: settings.glassClarity,
-                           solidHeight: model.closedHeight + 6, tint: music.waveformColor,
+                           solidHeight: geo.closedHeight + 6, tint: music.waveformColor,
                            isShowing: isShowing)
     }
 
     private var castsShadow: Bool {
-        switch model.mode {
+        switch mode {
         case .expanded, .peek, .charging, .notification, .addonToast: return true
         case .closed: return (lyrics.showsStrip && showsMusic) || fileJobs.visible != nil
         default: return false
@@ -274,14 +310,17 @@ struct IslandView: View {
     /// apart from the strip along the top, which is the island's own to pull up.
     @ViewBuilder
     private func gestureLayer(size: CGSize) -> some View {
-        if model.mode != .expanded {
+        if isMirror {
+            // Pressing the resting island of another display brings the island here.
+            IslandClickCatcher(onClick: { if model.activate(displayID) { model.handleClick() } })
+        } else if mode != .expanded {
             ZStack {
                 // The hover preview has its own buttons, and screenshot toasts their own drag gesture.
-                if model.mode == .peek {
+                if mode == .peek {
                     EmptyView()
-                } else if case .screenshot = model.mode {
+                } else if case .screenshot = mode {
                     EmptyView()
-                } else if case .notification(let notification) = model.mode {
+                } else if case .notification(let notification) = mode {
                     // Press to open it, pull it up to dismiss it, and the buttons it has sit on top.
                     IslandClickCatcher(onClick: { model.handleClick() }, onDrag: { model.handleDrag($0) })
                     if notification.actions.contains(where: { !$0.isDismissal }) {
@@ -300,7 +339,7 @@ struct IslandView: View {
             }
         } else if !model.isTucked {
             ScrollSwipeCatcher { model.handleScroll($0) }
-                .frame(height: model.closedHeight)
+                .frame(height: geo.closedHeight)
             .frame(maxHeight: .infinity, alignment: .top)
         }
     }
@@ -309,7 +348,7 @@ struct IslandView: View {
     /// handling, as it has buttons of its own.
     @ViewBuilder
     private func stripsLayer(_ layout: IslandLayout) -> some View {
-        if (model.mode == .closed || model.mode == .peek) && !model.isTucked && layout.stripsHeight > 0 {
+        if (mode == .closed || mode == .peek) && !model.isTucked && layout.stripsHeight > 0 {
             JobStripView(jobs: fileJobs, onOpenShelf: { model.open(.shelf) })
                 .frame(width: layout.size.width, height: layout.stripsHeight)
                 .transition(.opacity)
@@ -341,7 +380,7 @@ struct IslandView: View {
     /// How much the open island's content is stretched along with it.
     private func stretchScale(open: IslandLayout) -> CGSize {
         let stretch = model.stretch
-        guard model.mode == .expanded, open.size.width > 0, open.size.height > 0 else { return CGSize(width: 1, height: 1) }
+        guard mode == .expanded, open.size.width > 0, open.size.height > 0 else { return CGSize(width: 1, height: 1) }
         return CGSize(width: 1 + abs(stretch.width) * 1.6 / open.size.width,
                       height: 1 + stretch.height / open.size.height)
     }
@@ -352,7 +391,7 @@ struct IslandView: View {
     }
 
     private func showsExpandedLayer(_ drag: IslandModel.Drag?) -> Bool {
-        model.mode == .expanded || drag?.opening == true
+        mode == .expanded || drag?.opening == true
     }
 
     /// What is drawn on the island. The open page and the closed island's content are both kept
@@ -364,8 +403,8 @@ struct IslandView: View {
             if showsExpandedLayer(drag) {
                 ExpandedIslandView(model: model, layout: open)
                     // Laid out at its full size whatever the island is, which only reveals it.
-                    .frame(width: open.size.width, height: max(open.size.height - model.closedHeight, 0), alignment: .top)
-                    .offset(y: model.closedHeight)
+                    .frame(width: open.size.width, height: max(open.size.height - geo.closedHeight, 0), alignment: .top)
+                    .offset(y: geo.closedHeight)
                     .modifier(OpenMorph(kind: .expanded, openness: openness))
                     .transition(.openMorph)
                     .zIndex(3)
@@ -379,7 +418,7 @@ struct IslandView: View {
                     // no second copy is left fading out beside it.
                     .transition(.identity)
             }
-            if model.mode != .expanded {
+            if mode != .expanded {
                 content(layout)
                     .frame(width: drag == nil ? nil : layout.size.width,
                            height: drag == nil ? nil : layout.size.height, alignment: .top)
@@ -392,7 +431,7 @@ struct IslandView: View {
 
     @ViewBuilder
     private func content(_ layout: IslandLayout) -> some View {
-        switch model.mode {
+        switch mode {
         case .closed:
             compact(layout)
         case .pinch:
@@ -427,9 +466,9 @@ struct IslandView: View {
             NetworkStatusView(
                 event: network.currentEvent,
                 size: layout.size,
-                isExpanded: model.mode == .networkOpen
+                isExpanded: mode == .networkOpen
             )
-            .offset(y: model.mode == .networkOpen ? 10 : 4)
+            .offset(y: mode == .networkOpen ? 10 : 4)
             .transition(.opacity.combined(with: .offset(y: 6)))
         case .agent:
             if model.showsAgentContent {
@@ -440,25 +479,25 @@ struct IslandView: View {
         case .device(let device):
             DeviceToastView(
                 device: device,
-                size: CGSize(width: layout.size.width, height: layout.size.height - model.closedHeight)
+                size: CGSize(width: layout.size.width, height: layout.size.height - geo.closedHeight)
             )
-            .offset(y: model.closedHeight)
+            .offset(y: geo.closedHeight)
             .id(device.id)
             .transition(.opacity.combined(with: .offset(y: -8)))
         case .notification(let notification):
             NotificationToastView(
                 notification: notification,
                 mirror: model.environment.notifications,
-                size: CGSize(width: layout.size.width, height: layout.size.height - model.closedHeight)
+                size: CGSize(width: layout.size.width, height: layout.size.height - geo.closedHeight)
             )
-            .offset(y: model.closedHeight)
+            .offset(y: geo.closedHeight)
             .id(notification.id)
             .transition(.opacity.combined(with: .offset(y: -8)))
         case .addonToast(let key):
             if let toast = model.environment.addons.contributions(to: AddonContribution.toast).first(where: { $0.key == key }) {
                 model.environment.addons.view(for: toast)
-                    .frame(width: layout.size.width, height: max(0, layout.size.height - model.closedHeight))
-                    .offset(y: model.closedHeight)
+                    .frame(width: layout.size.width, height: max(0, layout.size.height - geo.closedHeight))
+                    .offset(y: geo.closedHeight)
                     .transition(.opacity.combined(with: .offset(y: -8)))
             }
         case .timerDone:
@@ -477,10 +516,30 @@ struct IslandView: View {
         }
     }
 
+    /// What a pill shows while nothing is going on, beyond being a dot or a small pill.
+    @ViewBuilder
+    private func restingContent(_ pill: PillStyle) -> some View {
+        switch pill.idle {
+        case .clock:
+            TimelineView(.everyMinute) { context in
+                Text(context.date.formatted(.dateTime.hour().minute()))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .transition(.opacity)
+        case .widget:
+            if let item = IdleItem(rawValue: geo.prefs.idleWidget) {
+                IdleItemView(item: item, model: model).transition(.opacity)
+            }
+        default:
+            EmptyView()
+        }
+    }
+
     @ViewBuilder
     private func compact(_ layout: IslandLayout) -> some View {
         let size = CGSize(width: layout.compactWidth, height: layout.closedHeight)
-        let hoverOffset: CGFloat = model.isHovered ? 3 : 0
+        let hoverOffset: CGFloat = isHovered ? 3 : 0
         let idle = layout.idle
 
         // One view covers every combination, so when something starts or stops, whatever
@@ -490,6 +549,8 @@ struct IslandView: View {
                 if idle.hasItems || !idle.activities.isEmpty || idle.showsKeepAwake {
                     IdleItemsView(model: model, arrangement: idle, size: size,
                                   hoverOffsetY: hoverOffset, trackProgress: trackProgress)
+                } else if let pill = layout.pill, !model.isTucked {
+                    restingContent(pill)
                 }
             }
             .frame(height: layout.closedHeight)

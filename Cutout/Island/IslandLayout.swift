@@ -55,6 +55,16 @@ enum TimerPageMetrics {
     static let hintHeight: CGFloat = 26
 }
 
+/// How a floating pill is sized, from its display's choices.
+struct PillStyle: Equatable {
+    var idle: DisplayIdle
+    var dotSize: CGFloat
+    var maxWidth: CGFloat
+    var padding: CGFloat
+    /// Wide enough for the widget shown while resting.
+    var widgetWidth: CGFloat
+}
+
 /// Sizes and corner radii. The closed, track popup and HUD values match Notchly.
 struct IslandLayout {
     /// The menu bar keeps this width on every page, so its icons stay put while the island resizes.
@@ -101,6 +111,8 @@ struct IslandLayout {
     let addonPageSize: CGSize?
     let isTucked: Bool
     let hasHardwareNotch: Bool
+    /// Set for a pill on a display without a notch, which is only as big as what it shows.
+    let pill: PillStyle?
     let notchOverhang: CGFloat
     /// How many rows of files the Shelf page shows, from the settings.
     let shelfRowsSetting: Int
@@ -136,7 +148,8 @@ struct IslandLayout {
     }
 
     var baseWidth: CGFloat {
-        min(max(configuredWidth, 280), 360)
+        let width = min(max(configuredWidth, 280), 360)
+        return pill == nil ? width : min(width, 300)
     }
 
     var usesIdleNotch: Bool {
@@ -160,6 +173,14 @@ struct IslandLayout {
     /// Width of the closed island's content. Chosen items, or activities sharing the island,
     /// widen it until they clear the notch. Lyrics need room to be read.
     var compactWidth: CGFloat {
+        if let pill {
+            // As wide as its content and no wider: the middle gap, and what each side needs.
+            var width = idle.hasItems || !idle.activities.isEmpty || idle.showsKeepAwake
+                ? min(idleWidth + 2 * (idle.sideWidth + pill.padding), pill.maxWidth)
+                : pill.dotSize
+            if hasStrips { width = max(width, ShelfMetrics.stripWidth) }
+            return width
+        }
         var width = baseWidth
         if idle.hasItems || idle.activities.count > 1 {
             // 12 points at the outer edge and 6 next to the notch, on both sides.
@@ -170,6 +191,17 @@ struct IslandLayout {
     }
 
     var closedSize: CGSize {
+        if let pill, usesIdleNotch {
+            let grow: CGFloat = isHovered ? 1.35 : 1
+            let dot = pill.dotSize
+            switch pill.idle {
+            case .hidden: return .zero
+            case .dot: return CGSize(width: dot * grow, height: dot * grow)
+            case .pill: return CGSize(width: dot * 5 * grow, height: dot * 1.4 * grow)
+            case .clock: return CGSize(width: 58 * grow, height: closedHeight * 0.8 * grow)
+            case .widget: return CGSize(width: (pill.widgetWidth + 2 * pill.padding) * grow, height: closedHeight * 0.8 * grow)
+            }
+        }
         if usesIdleNotch {
             return CGSize(width: idleWidth + (isHovered ? 8 : 0), height: closedHeight)
         }
@@ -231,7 +263,7 @@ struct IslandLayout {
 
     /// The hover preview, including the notch row above its content.
     var peekSize: CGSize {
-        let musicWidth: CGFloat = hasLyricsLines ? Self.lyricsStripWidth : 330
+        let musicWidth: CGFloat = hasLyricsLines ? Self.lyricsStripWidth : (pill == nil ? 330 : 300)
         // Whatever isn't in the middle sits beside the notch, so the preview has to clear it.
         // That room stays the same when they swap, so the edges don't move out from under
         // the pointer.

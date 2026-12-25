@@ -14,6 +14,8 @@ struct IslandBackgroundView: View {
     /// Nil for the solid black theme.
     let glass: IslandGlass?
 
+    @Environment(\.islandFloating) private var floating
+
     private var isGlassShowing: Bool { glass?.isShowing == true }
 
     var body: some View {
@@ -24,7 +26,7 @@ struct IslandBackgroundView: View {
             // Solid black lies over the glass and is lifted off to uncover it. It goes and comes
             // back at once, as the blur behind the glass does. Only its opacity is left out of
             // the animation, so it still changes size along with the rest of the island.
-            IslandShape(cornerRadius: cornerRadius)
+            IslandShape(cornerRadius: cornerRadius, floating: floating)
                 .fill(.black)
                 .animation(nil) { cover in
                     cover.opacity(isGlassShowing ? 0 : 1)
@@ -52,7 +54,7 @@ struct IslandBackgroundView: View {
                                             bottomTrailingRadius: cornerRadius)
 
         return ZStack(alignment: .top) {
-            IslandShape(cornerRadius: cornerRadius)
+            IslandShape(cornerRadius: cornerRadius, floating: floating)
                 .fill(.black)
                 .mask(alignment: .top) { shade.fade }
 

@@ -288,6 +288,7 @@ final class NotchWindowController {
 
         environment.settings.$displayTarget.map { _ in () }
             .merge(with: environment.settings.$otherDisplays.map { _ in () },
+                   environment.displays.$prefs.map { _ in () },
                    environment.settings.$islandWidth.map { _ in () },
                    environment.settings.$edgeColor.map { _ in () },
                    environment.settings.$edgeClearance.map { _ in () })
@@ -304,6 +305,8 @@ final class NotchWindowController {
     /// the others when the setting asks for them.
     private func reposition() {
         guard let main = targetScreen(), let mainID = Self.id(of: main) else { return }
+        environment.displays.refresh()
+        environment.displays.islandDisplay = mainID
 
         var wanted: [(id: CGDirectDisplayID, screen: NSScreen, isPill: Bool)] = [(mainID, main, false)]
         if environment.settings.otherDisplays == .pill {
@@ -326,9 +329,12 @@ final class NotchWindowController {
         var geometries: [CGDirectDisplayID: IslandModel.DisplayGeometry] = [:]
         for entry in wanted {
             let screen = entry.screen
+            let prefs = environment.displays.prefs(forDisplay: entry.id)
             if entry.isPill {
-                geometries[entry.id] = .init(closedHeight: 34, idleWidth: 132, hasHardwareNotch: false,
-                                             notchOverhang: 0, isPill: true)
+                // No camera to make room for: the height is the pill's own, and the middle gap is
+                // only what keeps the two sides of its content apart.
+                geometries[entry.id] = .init(closedHeight: CGFloat(prefs.pillHeight), idleWidth: 8,
+                                             hasHardwareNotch: false, notchOverhang: 0, isPill: true, prefs: prefs)
             } else {
                 let hasNotch = screen.safeAreaInsets.top > 0
                 let overhang = hasNotch && settings.edgeColor != .off ? CGFloat(settings.edgeClearance) : 0
@@ -336,7 +342,7 @@ final class NotchWindowController {
                     closedHeight: IslandHeightResolver.closedHeight(for: screen) + overhang,
                     idleWidth: IslandWidthResolver.idleWidth(
                         for: screen, configuredIslandWidth: CGFloat(settings.islandWidth)) + 2 * overhang,
-                    hasHardwareNotch: hasNotch, notchOverhang: overhang, isPill: false)
+                    hasHardwareNotch: hasNotch, notchOverhang: overhang, isPill: false, prefs: prefs)
             }
         }
         model.setDisplays(geometries, primary: mainID)

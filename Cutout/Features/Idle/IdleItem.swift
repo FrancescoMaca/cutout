@@ -94,6 +94,15 @@ struct IdleArrangement: Equatable {
 
         static let pairSpacing: CGFloat = 6
 
+        /// How a display's settings name it.
+        var key: String {
+            switch self {
+            case .call: return "call"
+            case .timer: return "timer"
+            case .music: return "music"
+            }
+        }
+
         var iconWidth: CGFloat {
             switch self {
             case .call: return 20

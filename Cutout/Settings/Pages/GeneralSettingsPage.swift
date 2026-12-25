@@ -14,10 +14,6 @@ struct GeneralSettingsPage: View {
                 }
                 SettingsToggle(.openOnHover, isOn: $settings.openOnHover)
                     .help("When off, resting the pointer on the notch shows a small preview, and clicking opens the island.")
-                SettingsPicker(.otherDisplays, selection: $settings.otherDisplays) {
-                    ForEach(OtherDisplays.allCases) { Text($0.title).tag($0) }
-                }
-                .help("Floating Pill puts a small island at the top centre of every other display. It does everything the notch does, on whichever display you use it.")
                 SettingsPicker(.menuBarYield, selection: $settings.menuBarYield) {
                     ForEach(MenuBarYield.allCases) { Text($0.title).tag($0) }
                 }

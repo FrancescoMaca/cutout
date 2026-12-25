@@ -56,9 +56,10 @@ enum IslandEdgeColor: String, CaseIterable, Identifiable {
 struct IslandEdgeGlow: View {
     let cornerRadius: CGFloat
     let color: Color
+    @Environment(\.islandFloating) private var floating
 
     var body: some View {
-        let outline = IslandShape(cornerRadius: cornerRadius)
+        let outline = IslandShape(cornerRadius: cornerRadius, floating: floating)
 
         // Half of the stroke falls outside the outline and is cut off, which leaves a line just
         // inside it. The outline's top edge is where the color has faded to nothing.

@@ -23,9 +23,9 @@ final class IslandModel: ObservableObject {
         var notchOverhang: CGFloat
         /// A small floating island rather than a notch.
         var isPill: Bool
+        /// What was chosen for this display.
+        var prefs = DisplayPrefs()
     }
-    /// The gap between a floating island and the top of the screen.
-    nonisolated static let pillGap: CGFloat = 8
 
     /// Every display that has an island, which the island shown on one of them is sized from.
     @Published private(set) var displays: [CGDirectDisplayID: DisplayGeometry] = [:]
@@ -34,6 +34,12 @@ final class IslandModel: ObservableObject {
     @Published private(set) var activeDisplay: CGDirectDisplayID = 0
     private var primaryDisplay: CGDirectDisplayID = 0
     @Published private(set) var isPill = false
+    /// What was chosen for the display the island is on.
+    private(set) var activePrefs = DisplayPrefs()
+    /// The display the pointer is on, which live activities follow in that mode.
+    private var pointerDisplay: CGDirectDisplayID?
+    private var pointerMonitors: [Any] = []
+    private var returnHomeTask: Task<Void, Never>?
     @Published var closedHeight: CGFloat = IslandHeightResolver.fallbackHeight
     @Published var idleWidth: CGFloat = 190
     @Published var hasHardwareNotch = false
@@ -323,6 +329,7 @@ final class IslandModel: ObservableObject {
     func setDisplays(_ geometries: [CGDirectDisplayID: DisplayGeometry], primary: CGDirectDisplayID) {
         displays = geometries
         primaryDisplay = primary
+        if pointerMonitors.isEmpty { watchPointerDisplay() }
         if geometries[activeDisplay] == nil { activeDisplay = primary }
         applyGeometry()
     }
@@ -334,7 +341,66 @@ final class IslandModel: ObservableObject {
         hasHardwareNotch = geometry.hasHardwareNotch
         notchOverhang = geometry.notchOverhang
         isPill = geometry.isPill
-        IslandShape.isFloating = geometry.isPill
+        activePrefs = geometry.prefs
+    }
+
+    /// The display live activities rest on when they aren't following the pointer.
+    private var homeDisplay: CGDirectDisplayID {
+        environment.displays.displays.first { $0.isMain }?.id ?? primaryDisplay
+    }
+
+    /// Whether a display shows what is going on while it is closed.
+    func showsActivities(on display: CGDirectDisplayID) -> Bool {
+        switch settings.activityRouting {
+        case .follow: return display == activeDisplay
+        case .primary: return display == homeDisplay
+        case .all: return true
+        case .perDisplay: return displays[display]?.prefs.showsActivities ?? true
+        }
+    }
+
+    /// Watches which display the pointer is on, so that activities can follow it.
+    private func watchPointerDisplay() {
+        let handler: (NSEvent) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated { self?.pointerMovedToDisplay() }
+        }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: handler) {
+            pointerMonitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { event in
+            handler(event)
+            return event
+        }) {
+            pointerMonitors.append(local)
+        }
+        settings.$activityRouting.dropFirst()
+            .sink { [weak self] _ in self?.reconcileActiveDisplay() }
+            .store(in: &cancellables)
+    }
+
+    private func pointerMovedToDisplay() {
+        guard displays.count > 1 else { return }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }),
+              let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
+              id != pointerDisplay else { return }
+        pointerDisplay = id
+        reconcileActiveDisplay()
+    }
+
+    /// Puts the island where the routing wants it, as soon as it is closed and not in use.
+    private func reconcileActiveDisplay() {
+        returnHomeTask?.cancel()
+        guard displays.count > 1 else { return }
+        let wanted = settings.activityRouting == .follow ? (pointerDisplay ?? homeDisplay) : homeDisplay
+        guard wanted != activeDisplay else { return }
+        // A moment's grace, so that a pointer passing over another display doesn't send it away.
+        returnHomeTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self, !self.isPointerInside else { return }
+            let wanted = self.settings.activityRouting == .follow ? (self.pointerDisplay ?? self.homeDisplay) : self.homeDisplay
+            self.activate(wanted)
+        }
     }
 
     /// Moves the island to another display, where the pointer has gone. Only while it is closed
@@ -361,6 +427,7 @@ final class IslandModel: ObservableObject {
     private func settle(_ animation: Animation = IslandModel.closingSpring) {
         closedAt = Date()
         transition(to: .closed, animation)
+        reconcileActiveDisplay()
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
             self?.deliverPending()
@@ -654,7 +721,7 @@ final class IslandModel: ObservableObject {
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return false }
         let halfWidth = idleWidth / 2 + 12
-        let overNotch = abs(mouse.x - screen.frame.midX) <= halfWidth && mouse.y >= screen.frame.maxY - closedHeight - (isPill ? Self.pillGap : 0) - 6
+        let overNotch = abs(mouse.x - screen.frame.midX) <= halfWidth && mouse.y >= screen.frame.maxY - closedHeight - (isPill ? CGFloat(activePrefs.topOffset) : 0) - 6
         return !overNotch
     }
 
@@ -760,9 +827,12 @@ final class IslandModel: ObservableObject {
             guard !isClosingAwayFromNotch else { return }
 
             // A short rest, so sweeping past on the way to the menu bar does nothing.
-            let opensFully = settings.openOnHover
+            let opensFully = isPill ? activePrefs.expandOnHover : settings.openOnHover
+            // Resting on a display without hover preview, or one that only opens on a click, does nothing.
+            if !opensFully && isPill && !activePrefs.hoverPreview { return }
+            let delay = activePrefs.hoverDelay * (opensFully ? 1 : 0.5)
             hoverOpenTask = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(opensFully ? 260 : 130))
+                try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
                 guard !Task.isCancelled, let self, self.isPointerInside, NSEvent.pressedMouseButtons == 0,
                       self.mode == .closed || self.mode == .musicPreview || self.mode == .charging,
                       !self.isClosingAwayFromNotch else { return }
@@ -770,7 +840,7 @@ final class IslandModel: ObservableObject {
             }
         } else if mode == .expanded {
             // Just after a resize the pointer can be left outside without having moved away.
-            scheduleClose(after: Date().timeIntervalSince(lastResize) < 0.8 ? 1.2 : 0.2)
+            scheduleClose(after: Date().timeIntervalSince(lastResize) < 0.8 ? 1.2 : max(activePrefs.collapseDelay, 0.05))
         } else if mode == .peek {
             schedulePeekEnd()
         }
@@ -990,6 +1060,8 @@ final class IslandModel: ObservableObject {
     }
 
     func handleClick() {
+        // A pill set to open only when hovered doesn't take a click for the island.
+        if isPill, !activePrefs.expandOnClick, mode == .closed || mode == .peek { return }
         switch mode {
         case .agent:
             openAgentSourceApp(displayedAgentEvent)

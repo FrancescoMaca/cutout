@@ -130,7 +130,7 @@ struct IdleItemsView: View {
 }
 
 /// One item. Each watches only the data it shows.
-private struct IdleItemView: View {
+struct IdleItemView: View {
     let item: IdleItem
     let model: IslandModel
 

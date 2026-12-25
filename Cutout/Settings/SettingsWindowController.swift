@@ -85,7 +85,8 @@ final class SettingsWindowController: NSObject {
             cursor: environment.cursorHooks,
             testing: environment.testing,
             projects: environment.projects,
-            addons: environment.addons
+            addons: environment.addons,
+            displays: environment.displays
         ))
         // The window sets the sizes. SwiftUI would otherwise resize it to fit each page.
         sidebar.sizingOptions = []

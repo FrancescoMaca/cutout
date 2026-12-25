@@ -20,6 +20,7 @@ struct SettingsCategoryGroup: Identifiable {
 /// The raw values are also how the last open one is remembered.
 enum SettingsCategory: String, CaseIterable, Identifiable {
     case general
+    case displays
     case customization
     case idle
     case music
@@ -39,7 +40,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     /// The sidebar's groups, each under its own title.
     static let groups: [SettingsCategoryGroup] = [
-        SettingsCategoryGroup(title: "Island", categories: [.general, .customization, .idle]),
+        SettingsCategoryGroup(title: "Island", categories: [.general, .displays, .customization, .idle]),
         SettingsCategoryGroup(title: "Activity", categories: [.music, .animations, .calls, .notifications]),
         SettingsCategoryGroup(title: "Tools", categories: [.features, .defaultApps, .weather, .agents, .addons]),
         SettingsCategoryGroup(title: "Developer", categories: [.projects, .testing])
@@ -50,6 +51,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "General"
+        case .displays: return "Displays"
         case .customization: return "Appearance"
         case .idle: return "Idle Display"
         case .music: return "Music & Battery"
@@ -71,6 +73,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .general: return .gray
+        case .displays: return .teal
         case .customization: return .purple
         case .idle: return .indigo
         case .music: return .pink
@@ -91,6 +94,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .general: return "gearshape.fill"
+        case .displays: return "display.2"
         case .customization: return "paintbrush.fill"
         case .idle: return "rectangle.topthird.inset.filled"
         case .music: return "music.note"
@@ -111,7 +115,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
 /// One setting. Its order here is the order search results come in.
 enum SettingID: String, CaseIterable, Identifiable {
-    case islandWidth, display, openOnHover, menuBarYield, otherDisplays, hideForVideo, haptics, openAtLogin
+    case islandWidth, display, openOnHover, menuBarYield, otherDisplays, activityRouting, hideForVideo, haptics, openAtLogin
     case islandStyle, edgeColor, edgeClearance, artworkTint, transparency, hoverPreview
     case idleBattery, idleTime, idleDate, idleWeather, idleEvent, idleCPU, idleMemory, idleDownload
     case showAtOnce, keepIdleItems
@@ -130,7 +134,9 @@ enum SettingID: String, CaseIterable, Identifiable {
 
     var category: SettingsCategory {
         switch self {
-        case .islandWidth, .display, .openOnHover, .menuBarYield, .otherDisplays, .hideForVideo, .haptics, .openAtLogin:
+        case .otherDisplays, .activityRouting:
+            return .displays
+        case .islandWidth, .display, .openOnHover, .menuBarYield, .hideForVideo, .haptics, .openAtLogin:
             return .general
         case .islandStyle, .edgeColor, .edgeClearance, .artworkTint, .transparency, .hoverPreview:
             return .customization
@@ -164,7 +170,8 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .display: return "Display"
         case .openOnHover: return "Open When Hovering Over the Island"
         case .menuBarYield: return "Make Way for Menu Bar Icons"
-        case .otherDisplays: return "Show on Other Displays"
+        case .otherDisplays: return "Show Islands On"
+        case .activityRouting: return "Live Activities"
         case .hideForVideo: return "Hide During Full-Screen Video"
         case .haptics: return "Haptic Feedback"
         case .openAtLogin: return "Open at Login"
@@ -255,6 +262,7 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .display: return "screen monitor show on"
         case .openOnHover: return "pointer mouse preview click"
         case .menuBarYield: return "status icons menus top right left covered hidden under overlap collapse notch menubar"
+        case .activityRouting: return "multiple displays monitors mirror follow pointer primary where activities show"
         case .otherDisplays: return "monitor screen external second extra display pill dynamic island multiple"
         case .hideForVideo: return "fullscreen full screen movie youtube netflix autohide auto-hide"
         case .openAtLogin: return "launch start startup"
