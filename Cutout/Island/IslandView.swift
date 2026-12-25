@@ -17,6 +17,8 @@ struct IslandView: View {
     @ObservedObject var discord: DiscordManager
     @ObservedObject var lyrics: NotchLyrics
     @ObservedObject var fileJobs: FileJobCenter
+    /// The display this window is on. The island is drawn on one display at a time.
+    let displayID: CGDirectDisplayID
 
     private var showsMusic: Bool { settings.showMusic && music.hasNowPlayingContent }
 
@@ -88,6 +90,15 @@ struct IslandView: View {
     }
 
     var body: some View {
+        if model.activeDisplay == displayID {
+            island
+        } else {
+            RestingIslandView(model: model, displayID: displayID)
+        }
+    }
+
+    @ViewBuilder
+    private var island: some View {
         let layout = self.layout
         let drag = model.drag
         let restLayout = layout.settled(as: .closed)
@@ -105,7 +116,7 @@ struct IslandView: View {
             // The size of the resting island, which never moves. Whatever the island above it is
             // doing, the real notch's edges stay covered.
             IslandShape(cornerRadius: backingRadius)
-                .fill(.black)
+                .fill(model.isPill ? .clear : .black)
                 .frame(
                     width: model.isTucked ? layout.size.width + 16 : model.idleWidth + 2 * backingRadius,
                     height: model.isTucked ? layout.size.height : model.closedHeight
@@ -187,6 +198,8 @@ struct IslandView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
+        // A floating island hangs clear of the top edge.
+        .padding(.top, model.isPill ? IslandModel.pillGap : 0)
         .preferredColorScheme(.dark)
     }
 

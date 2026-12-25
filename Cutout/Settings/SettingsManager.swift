@@ -10,6 +10,15 @@ enum DisplayTarget: String, CaseIterable, Identifiable {
     var title: String { self == .builtIn ? "Built-in display" : "Main display" }
 }
 
+/// What other connected displays get.
+enum OtherDisplays: String, CaseIterable, Identifiable {
+    case off
+    case pill
+
+    var id: String { rawValue }
+    var title: String { self == .off ? "Nothing" : "Floating Pill" }
+}
+
 /// What the island does when the pointer comes along the menu bar from either side, toward the
 /// icons and menus its width may be covering.
 enum MenuBarYield: String, CaseIterable, Identifiable {
@@ -51,6 +60,9 @@ final class SettingsManager: ObservableObject {
     @Published var islandWidth: Double = SettingsManager.value("islandWidth", 318) { didSet { save(islandWidth, "islandWidth") } }
     @Published var displayTarget = DisplayTarget(rawValue: SettingsManager.value("displayTarget", "")) ?? .builtIn {
         didSet { save(displayTarget.rawValue, "displayTarget") }
+    }
+    @Published var otherDisplays = OtherDisplays(rawValue: SettingsManager.value("otherDisplays", "")) ?? .off {
+        didSet { save(otherDisplays.rawValue, "otherDisplays") }
     }
     @Published var menuBarYield = MenuBarYield(rawValue: SettingsManager.value("menuBarYield", "")) ?? .collapse {
         didSet { save(menuBarYield.rawValue, "menuBarYield") }

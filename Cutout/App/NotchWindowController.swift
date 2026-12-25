@@ -36,8 +36,12 @@ final class NotchPanel: NSPanel {
 final class NotchWindowController {
     private let environment: AppEnvironment
     private let model: IslandModel
-    private var panel: NotchPanel?
-    private var hostingController: NSViewController?
+    /// One window for each display that has an island: the main one, and a pill on each other
+    /// display if the setting asks for them.
+    private var panels: [CGDirectDisplayID: NotchPanel] = [:]
+    private var primaryID: CGDirectDisplayID?
+    private var isShowing = false
+    private var panel: NotchPanel? { primaryID.flatMap { panels[$0] } }
     private var dragRepin: Task<Void, Never>?
     /// Nil if this version of macOS can't do it, or if it hid the island.
     /// Shared with Spotlight, so its window can sit in the same space (and above the island).
@@ -47,7 +51,6 @@ final class NotchWindowController {
     private var videoMonitor: FullScreenVideoMonitor?
     private var videoFade: Task<Void, Never>?
     private var isHiddenForVideo = false
-    private var displayID: CGDirectDisplayID?
     private var observers: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
 
@@ -57,8 +60,45 @@ final class NotchWindowController {
     }
 
     func show() {
-        guard panel == nil else { return }
+        guard !isShowing else { return }
+        isShowing = true
 
+        // A window kept in the private space can't be dropped on: macOS only offers a drag to
+        // windows on the desktops. So the island goes back to them while files are being dragged.
+        model.$isFileDragActive.removeDuplicates().sink { [weak self] active in
+            guard let self else { return }
+            self.dragRepin?.cancel()
+            if active {
+                self.panels.values.forEach { self.pinnedSpace?.unpin($0) }
+            } else {
+                // A drop lands as the button comes up, so wait for it before pinning again.
+                self.dragRepin = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(700))
+                    guard !Task.isCancelled, let self else { return }
+                    self.pin()
+                }
+            }
+        }.store(in: &cancellables)
+
+        reposition()
+
+        videoMonitor = FullScreenVideoMonitor(
+            display: { [weak self] in self?.primaryID },
+            onChange: { [weak self] hide in self?.setHiddenForVideo(hide) }
+        )
+        observe()
+        screenLock = ScreenLockMonitor(
+            onLock: { [weak self] in self?.screenLocked() },
+            onUnlock: { [weak self] in self?.screenUnlocked() }
+        )
+        // The window server needs a moment to take the new window.
+        DispatchQueue.main.async { [weak self] in
+            self?.pin()
+            self?.checkPinnedPanelIsVisible()
+        }
+    }
+
+    private func makePanel(for display: CGDirectDisplayID) -> NotchPanel {
         let panel = NotchPanel(
             contentRect: NSRect(origin: .zero, size: IslandLayout.windowSize),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -88,12 +128,12 @@ final class NotchWindowController {
             calls: environment.calls,
             discord: environment.discord,
             lyrics: environment.notchLyrics,
-            fileJobs: environment.fileJobs
+            fileJobs: environment.fileJobs,
+            displayID: display
         )
         let hosting = NSHostingController(rootView: rootView)
         // The window has a fixed size. Without this, SwiftUI tries to resize it while animating.
         hosting.sizingOptions = []
-        hostingController = hosting
 
         // Files are taken by AppKit directly. The catcher sits over SwiftUI's view, which doesn't
         // pass drags on to views laid inside it.
@@ -103,56 +143,37 @@ final class NotchWindowController {
         container.addSubview(hosting.view)
         let catcher = FileDropCatcher(frame: container.bounds)
         catcher.isDragActive = { [weak model] in model?.isFileDragActive == true }
-        catcher.onTargeted = { [weak model] in model?.setDropTargeted($0) }
+        catcher.onTargeted = { [weak model] targeted in
+            // Files dragged to another display's island bring the island there.
+            if targeted { model?.activate(display) }
+            model?.setDropTargeted(targeted)
+        }
         catcher.onDrop = { [weak model] urls in model?.handleDroppedURLs(urls) ?? false }
         container.addSubview(catcher)
         panel.contentView = container
 
-        // A window kept in the private space can't be dropped on: macOS only offers a drag to
-        // windows on the desktops. So the island goes back to them while files are being dragged.
-        model.$isFileDragActive.removeDuplicates().sink { [weak self] active in
-            guard let self, let panel = self.panel else { return }
-            self.dragRepin?.cancel()
-            if active {
-                self.pinnedSpace?.unpin(panel)
-            } else {
-                // A drop lands as the button comes up, so wait for it before pinning again.
-                self.dragRepin = Task { [weak self] in
-                    try? await Task.sleep(for: .milliseconds(700))
-                    guard !Task.isCancelled, let self, let panel = self.panel else { return }
-                    self.pinnedSpace?.pin(panel)
-                }
-            }
-        }.store(in: &cancellables)
-        self.panel = panel
-
-        videoMonitor = FullScreenVideoMonitor(
-            display: { [weak self] in self?.displayID },
-            onChange: { [weak self] hide in self?.setHiddenForVideo(hide) }
-        )
-        observe(panel)
-        screenLock = ScreenLockMonitor(
-            onLock: { [weak self] in self?.screenLocked() },
-            onUnlock: { [weak self] in self?.screenUnlocked() }
-        )
-        reposition()
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.model.releaseKeyboardHold() }
+        })
+        // Kept with the window, which has nothing else holding the view controller.
+        objc_setAssociatedObject(panel, &Self.hostingKey, hosting, .OBJC_ASSOCIATION_RETAIN)
         panel.orderFrontRegardless()
-
-        // The window server needs a moment to take the new window.
-        DispatchQueue.main.async { [weak self] in
-            self?.pin()
-            self?.checkPinnedPanelIsVisible()
-        }
+        return panel
     }
 
+    private static var hostingKey = 0
+
     private func pin() {
-        guard let panel else { return }
-        pinnedSpace?.pin(panel)
+        panels.values.forEach { pinnedSpace?.pin($0) }
     }
 
     /// The island shrinks into the notch, on top of the lock screen so that it can be seen.
     private func screenLocked() {
         lockTransition?.cancel()
+        // The pills on other displays have no lock screen to sit on.
+        secondaryPanels.forEach { $0.alphaValue = 0 }
         // This empties the island straight away. Only its black shape is left to animate.
         model.tuck(for: .screenLock)
 
@@ -173,6 +194,7 @@ final class NotchWindowController {
     private func screenUnlocked() {
         lockTransition?.cancel()
         panel?.alphaValue = 1
+        secondaryPanels.forEach { $0.alphaValue = 1 }
         pin()
 
         lockTransition = Task { [weak self] in
@@ -223,22 +245,20 @@ final class NotchWindowController {
             guard !isOnScreen else { return }
 
             NSLog("Cutout: the pinned island wasn't on screen, so it is back on the normal desktops.")
-            pinnedSpace.unpin(panel)
+            self.panels.values.forEach { pinnedSpace.unpin($0) }
             self.pinnedSpace = nil
         }
     }
 
-    private func observe(_ panel: NotchPanel) {
+    private var secondaryPanels: [NotchPanel] {
+        panels.filter { $0.key != primaryID }.map(\.value)
+    }
+
+    private func observe() {
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.reposition() }
-        })
-
-        observers.append(NotificationCenter.default.addObserver(
-            forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.model.releaseKeyboardHold() }
         })
 
         // Any of these can put the window back on a desktop.
@@ -267,7 +287,8 @@ final class NotchWindowController {
             .store(in: &cancellables)
 
         environment.settings.$displayTarget.map { _ in () }
-            .merge(with: environment.settings.$islandWidth.map { _ in () },
+            .merge(with: environment.settings.$otherDisplays.map { _ in () },
+                   environment.settings.$islandWidth.map { _ in () },
                    environment.settings.$edgeColor.map { _ in () },
                    environment.settings.$edgeClearance.map { _ in () })
             .receive(on: DispatchQueue.main)
@@ -275,35 +296,70 @@ final class NotchWindowController {
             .store(in: &cancellables)
     }
 
-    private func reposition() {
-        guard let panel, let screen = targetScreen() else { return }
+    private static func id(of screen: NSScreen) -> CGDirectDisplayID? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
 
-        model.hasHardwareNotch = screen.safeAreaInsets.top > 0
+    /// The island's windows follow the displays: one for the main one, and a pill for each of
+    /// the others when the setting asks for them.
+    private func reposition() {
+        guard let main = targetScreen(), let mainID = Self.id(of: main) else { return }
+
+        var wanted: [(id: CGDirectDisplayID, screen: NSScreen, isPill: Bool)] = [(mainID, main, false)]
+        if environment.settings.otherDisplays == .pill {
+            for screen in NSScreen.screens {
+                if let id = Self.id(of: screen), id != mainID { wanted.append((id, screen, true)) }
+            }
+        }
+
+        // Windows for displays that were unplugged or are no longer wanted go.
+        for (id, panel) in panels where !wanted.contains(where: { $0.id == id }) {
+            pinnedSpace?.unpin(panel)
+            panel.orderOut(nil)
+            panels[id] = nil
+        }
+        primaryID = mainID
+
         // The glow runs just inside the island's edge, and nothing can be seen where the real notch
         // is. So with the glow on, the island reaches a little past it.
         let settings = environment.settings
-        let overhang = model.hasHardwareNotch && settings.edgeColor != .off ? CGFloat(settings.edgeClearance) : 0
-        model.notchOverhang = overhang
-        model.closedHeight = IslandHeightResolver.closedHeight(for: screen) + overhang
-        model.idleWidth = IslandWidthResolver.idleWidth(
-            for: screen, configuredIslandWidth: CGFloat(settings.islandWidth)
-        ) + 2 * overhang
-
-        displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        var geometries: [CGDirectDisplayID: IslandModel.DisplayGeometry] = [:]
+        for entry in wanted {
+            let screen = entry.screen
+            if entry.isPill {
+                geometries[entry.id] = .init(closedHeight: 34, idleWidth: 132, hasHardwareNotch: false,
+                                             notchOverhang: 0, isPill: true)
+            } else {
+                let hasNotch = screen.safeAreaInsets.top > 0
+                let overhang = hasNotch && settings.edgeColor != .off ? CGFloat(settings.edgeClearance) : 0
+                geometries[entry.id] = .init(
+                    closedHeight: IslandHeightResolver.closedHeight(for: screen) + overhang,
+                    idleWidth: IslandWidthResolver.idleWidth(
+                        for: screen, configuredIslandWidth: CGFloat(settings.islandWidth)) + 2 * overhang,
+                    hasHardwareNotch: hasNotch, notchOverhang: overhang, isPill: false)
+            }
+        }
+        model.setDisplays(geometries, primary: mainID)
 
         let size = IslandLayout.windowSize
-        let frame = NSRect(
-            x: (screen.frame.midX - size.width / 2).rounded(),
-            y: screen.frame.maxY - size.height,
-            width: size.width,
-            height: size.height
-        )
-        panel.setFrame(frame, display: true)
+        for entry in wanted {
+            let panel = panels[entry.id] ?? makePanel(for: entry.id)
+            panels[entry.id] = panel
+            let frame = NSRect(
+                x: (entry.screen.frame.midX - size.width / 2).rounded(),
+                y: entry.screen.frame.maxY - size.height,
+                width: size.width,
+                height: size.height
+            )
+            panel.setFrame(frame, display: true)
+        }
         pin()
     }
 
     /// The display the island is on.
-    func currentScreen() -> NSScreen? { targetScreen() }
+    func currentScreen() -> NSScreen? {
+        NSScreen.screens.first { Self.id(of: $0) == model.activeDisplay } ?? targetScreen()
+    }
 
     private func targetScreen() -> NSScreen? {
         let screens = NSScreen.screens

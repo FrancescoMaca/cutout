@@ -15,6 +15,25 @@ final class IslandModel: ObservableObject {
     @Published var showsMusicVolume = false
     @Published var skipIndicator: String?
     @Published var playPauseBounce = false
+    /// What one display's island is built from.
+    struct DisplayGeometry: Equatable {
+        var closedHeight: CGFloat
+        var idleWidth: CGFloat
+        var hasHardwareNotch: Bool
+        var notchOverhang: CGFloat
+        /// A small floating island rather than a notch.
+        var isPill: Bool
+    }
+    /// The gap between a floating island and the top of the screen.
+    nonisolated static let pillGap: CGFloat = 8
+
+    /// Every display that has an island, which the island shown on one of them is sized from.
+    @Published private(set) var displays: [CGDirectDisplayID: DisplayGeometry] = [:]
+    /// The display the island is on. The others show a resting pill or notch, until the pointer
+    /// goes to one of them while this one is closed.
+    @Published private(set) var activeDisplay: CGDirectDisplayID = 0
+    private var primaryDisplay: CGDirectDisplayID = 0
+    @Published private(set) var isPill = false
     @Published var closedHeight: CGFloat = IslandHeightResolver.fallbackHeight
     @Published var idleWidth: CGFloat = 190
     @Published var hasHardwareNotch = false
@@ -298,6 +317,45 @@ final class IslandModel: ObservableObject {
         } else if pendingNetworkEvent {
             presentNetwork()
         }
+    }
+
+    /// Tells the island which displays it lives on. It keeps to the one it was on, if that is still there.
+    func setDisplays(_ geometries: [CGDirectDisplayID: DisplayGeometry], primary: CGDirectDisplayID) {
+        displays = geometries
+        primaryDisplay = primary
+        if geometries[activeDisplay] == nil { activeDisplay = primary }
+        applyGeometry()
+    }
+
+    private func applyGeometry() {
+        guard let geometry = displays[activeDisplay] else { return }
+        closedHeight = geometry.closedHeight
+        idleWidth = geometry.idleWidth
+        hasHardwareNotch = geometry.hasHardwareNotch
+        notchOverhang = geometry.notchOverhang
+        isPill = geometry.isPill
+        IslandShape.isFloating = geometry.isPill
+    }
+
+    /// Moves the island to another display, where the pointer has gone. Only while it is closed
+    /// and not held: an open island stays where it is until it has closed.
+    @discardableResult
+    func activate(_ display: CGDirectDisplayID) -> Bool {
+        if display == activeDisplay { return true }
+        guard displays[display] != nil, mode == .closed, !isTucked, !isPinned, !holdOpen,
+              !isFileDragActive, NSEvent.pressedMouseButtons == 0 else { return false }
+        hoverOpenTask?.cancel()
+        isPointerInside = false
+        isHovered = false
+        activeDisplay = display
+        applyGeometry()
+        return true
+    }
+
+    /// The pointer has reached the resting island or pill of a display that isn't the active one.
+    func pointerReached(_ display: CGDirectDisplayID) {
+        guard activate(display) else { return }
+        handleHover(true)
     }
 
     private func settle(_ animation: Animation = IslandModel.closingSpring) {
@@ -596,7 +654,7 @@ final class IslandModel: ObservableObject {
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return false }
         let halfWidth = idleWidth / 2 + 12
-        let overNotch = abs(mouse.x - screen.frame.midX) <= halfWidth && mouse.y >= screen.frame.maxY - closedHeight - 6
+        let overNotch = abs(mouse.x - screen.frame.midX) <= halfWidth && mouse.y >= screen.frame.maxY - closedHeight - (isPill ? Self.pillGap : 0) - 6
         return !overNotch
     }
 
@@ -648,7 +706,7 @@ final class IslandModel: ObservableObject {
     }
 
     private func pointerMoved() {
-        guard settings.menuBarYield != .off else { return }
+        guard settings.menuBarYield != .off, !isPill else { return }
         guard let here = menuBarPointer(margin: isHoldingForMenuBar ? 14 : 0) else {
             endMenuBarHold()
             return

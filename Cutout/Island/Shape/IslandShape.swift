@@ -16,12 +16,17 @@ import SwiftUI
 nonisolated struct IslandShape: Shape {
     var cornerRadius: CGFloat
 
+    /// Whether the island on show floats clear of the top of the screen, as a rounded pill, rather
+    /// than hanging from it. Only one island is drawn at a time, so this is one setting for all.
+    nonisolated(unsafe) static var isFloating = false
+
     var animatableData: CGFloat {
         get { cornerRadius }
         set { cornerRadius = newValue }
     }
 
     func path(in rect: CGRect) -> Path {
+        if Self.isFloating { return pill(in: rect) }
         // Clamped so the outline stays valid partway through a size animation, and so that on a
         // short island the top curve has ended before the bottom one starts. A continuous
         // corner reaches about 1.53 radii along each edge, and the ear takes one more.
@@ -74,5 +79,12 @@ nonisolated struct IslandShape: Shape {
 
         path.closeSubpath()
         return path
+    }
+
+    /// The floating island: the same body without the ears, rounded all the way round.
+    private func pill(in rect: CGRect) -> Path {
+        let body = rect.insetBy(dx: min(cornerRadius, rect.width / 2), dy: 0)
+        let radius = min(max(cornerRadius, 12) * 1.6, body.height / 2, body.width / 2)
+        return RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: body)
     }
 }
