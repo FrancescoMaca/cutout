@@ -286,5 +286,250 @@ do {
     }
 }
 
+// MARK: Routing
+
+do {
+    var config = AudioConfig()
+    // A source left alone is not touched.
+    check(RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK", "HDMI"]).isEmpty, "untouched apps need no graph")
+
+    config.updateChannel("app:a") { $0.volume = 0.5 }
+    var plans = RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK", "HDMI"])
+    check(plans["SPK"]?.sources == ["app:a"], "an app with its own volume plays on the default output")
+
+    // Many to many: one app to two devices, and a second app to one of them.
+    config.connections = [Connection(from: "app:a", to: "dev:SPK"), Connection(from: "app:a", to: "dev:HDMI"),
+                          Connection(from: "app:b", to: "dev:HDMI")]
+    plans = RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK", "HDMI"])
+    check(plans["SPK"]?.sources == ["app:a"], "device 1 hears one source")
+    check(plans["HDMI"]?.sources == ["app:a", "app:b"], "device 2 hears both")
+
+    // A cable to a device that isn't there falls back to the default.
+    plans = RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK"])
+    check(plans["SPK"]?.sources == ["app:a", "app:b"] && plans["HDMI"] == nil, "a missing device's cables go to the default output")
+
+    // Buses: two sources merge into one bus that goes to a device; a mix-minus leaves one out.
+    config = AudioConfig()
+    config.buses = [Bus(id: "mix", name: "Stream", excludes: ["in:mic"])]
+    config.connections = [Connection(from: "app:a", to: "bus:mix"), Connection(from: "in:mic", to: "bus:mix"),
+                          Connection(from: "bus:mix", to: "dev:SPK")]
+    plans = RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK"])
+    check(plans["SPK"]?.buses == ["bus:mix"], "the bus is in the graph")
+    check(plans["SPK"]?.sources == ["app:a"], "the mix-minus leaves the microphone out")
+
+    // Loops between buses are cut.
+    config = AudioConfig()
+    config.buses = [Bus(id: "x", name: "X"), Bus(id: "y", name: "Y")]
+    config.connections = [Connection(from: "app:a", to: "bus:x"), Connection(from: "bus:x", to: "bus:y"),
+                          Connection(from: "bus:y", to: "bus:x"), Connection(from: "bus:y", to: "dev:SPK")]
+    plans = RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK"])
+    check(plans["SPK"]?.buses == ["bus:x", "bus:y"], "buses are ordered by what feeds them: \(plans["SPK"]?.buses ?? [])")
+    check(!(plans["SPK"]?.edges.contains { $0.from == "bus:y" && $0.to == "bus:x" } ?? true), "the cable that would close a loop is dropped")
+
+    // Solo.
+    config = AudioConfig()
+    config.updateChannel("app:a") { $0.solo = true }
+    check(config.soloActive, "solo is seen")
+    check(config.strip("app:a").gains(silenced: true).left == 0, "silenced means no gain")
+
+    // Volume maths.
+    var strip = ChannelSettings()
+    strip.volume = 0.5
+    near(strip.gains().left, 0.25, 0.0001, "the slider is squared")
+    strip.balance = 1
+    near(strip.gains().left, 0, 0.0001, "balance fully right silences the left")
+    strip.balance = 0
+    strip.boostDB = 6
+    near(strip.gains().right, 0.25 * 1.995, 0.01, "boost adds gain")
+    strip.volumeRight = 1
+    near(strip.gains().right, 1.995, 0.01, "unlinked channels have their own level")
+    strip.mute = true
+    check(strip.gains() == (0, 0), "mute is silent")
+}
+
+// MARK: Graph
+
+func renderGraph(_ graph: RenderGraph, sources: [[Float]], frames: Int, chunk: Int = 480) -> [Float] {
+    var out = [Float](repeating: 0, count: frames * 2)
+    var done = 0
+    out.withUnsafeMutableBufferPointer { output in
+        while done < frames {
+            let n = min(chunk, frames - done)
+            graph.render(frames: n, input: { index in
+                index < sources.count ? sources[index].withUnsafeBufferPointer { $0.baseAddress! + done * 2 } : nil
+            }, output: output.baseAddress! + done * 2)
+            done += n
+        }
+    }
+    return out
+}
+
+do {
+    var config = AudioConfig()
+    config.updateChannel("app:a") { $0.volume = 0.5 }          // gain 0.25
+    config.updateChannel("app:b") { $0.volume = 1 }
+    config.buses = [Bus(id: "mix", name: "Mix")]
+    config.connections = [Connection(from: "app:a", to: "bus:mix"), Connection(from: "app:b", to: "bus:mix", gainDB: -6),
+                          Connection(from: "bus:mix", to: "dev:SPK")]
+    let plans = RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK"])
+    let bank = MeterBank()
+    let graph = RenderGraph(plan: plans["SPK"]!, config: config, sampleRate: fs, bank: bank)
+    let a = sine(frequency: 300, amplitudeDB: -10, seconds: 0.5)
+    var b = [Float](repeating: 0.1, count: a.count)
+    b[0] = 0.1
+    let sources = graph.sources.map { $0.endpoint == "app:a" ? a : b }
+    let out = renderGraph(graph, sources: sources, frames: 24000)
+    // After the ramp: a * 0.25 + b * 0.501 summed on the bus.
+    let i = 20000
+    near(out[2 * i], a[2 * i] * 0.25 + 0.1 * 0.5012, 0.002, "two sources are mixed on a bus with their levels and cables")
+    check(bank.meter("app:a") != nil && bank.meter("bus:mix") != nil && bank.meter("dev:SPK") != nil, "every node has a meter")
+    near(bank.meter("app:a")!.levels.peakDB, -10 + DSP.db(0.25), 0.3, "the strip meter reads after its fader")
+
+    // Mute and solo.
+    config.updateChannel("app:b") { $0.solo = true }
+    graph.update(config)
+    let soloed = renderGraph(graph, sources: sources, frames: 24000)
+    near(soloed[2 * i], 0.1 * 0.5012, 0.002, "solo silences the sources that aren't soloed")
+    config.updateChannel("app:b") { $0.solo = false; $0.mute = true }
+    graph.update(config)
+    let muted = renderGraph(graph, sources: sources, frames: 24000)
+    near(muted[2 * i], a[2 * i] * 0.25, 0.002, "mute silences one source")
+
+    // A cable's delay and channel map; a device's own level.
+    config = AudioConfig()
+    config.updateChannel("app:a") { $0.volume = 0.99 }
+    config.connections = [Connection(from: "app:a", to: "dev:SPK", delayMs: 10, map: .leftOnly)]
+    config.devices["SPK"] = { var d = DeviceSettings(); d.channel.volume = 0.5; return d }()
+    let g2 = RenderGraph(plan: RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK"])["SPK"]!, config: config, sampleRate: fs, bank: MeterBank())
+    var impulse = [Float](repeating: 0, count: 4800 * 2)
+    impulse[2000] = 1; impulse[2001] = 1
+    let delayed = renderGraph(g2, sources: [impulse], frames: 4800)
+    let gain = 0.99 * 0.99 * 0.5 * 0.5
+    near(delayed[2 * (1000 + 480)], Float(gain), 0.003, "a cable delays by its time (frame 1000 + 480) and the device level applies")
+    near(delayed[2 * (1000 + 480) + 1], 0, 0.0001, "left-only silences the right side")
+    check(g2.latencyFrames >= 480, "latency adds up the cables' delays")
+}
+
+// Effects change while running, without being remade.
+do {
+    var config = AudioConfig()
+    config.updateChannel("app:a") { $0.effects = [EffectSpec(kind: .compressor)] }
+    let plan = RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK"])["SPK"]!
+    let graph = RenderGraph(plan: plan, config: config, sampleRate: fs, bank: MeterBank())
+    let loud = sine(frequency: 400, amplitudeDB: -3, seconds: 1)
+    let before = renderGraph(graph, sources: [loud], frames: 48000)
+    config.updateChannel("app:a") { $0.effects[0].set("ratio", 20); $0.effects[0].set("threshold", -40) }
+    graph.update(config)
+    let after = renderGraph(graph, sources: [loud], frames: 48000)
+    check(rmsDB(after, from: 24000) < rmsDB(before, from: 24000) - 6, "turning the compressor up changes the sound")
+    config.updateChannel("app:a") { $0.effects[0].bypass = true }
+    graph.update(config)
+    let bypassed = renderGraph(graph, sources: [loud], frames: 48000)
+    near(rmsDB(bypassed, from: 24000), rmsDB(loud, from: 24000), 0.3, "a bypassed effect does nothing")
+    config.updateChannel("app:a") { $0.effects = [] }
+    graph.update(config)
+    check(renderGraph(graph, sources: [loud], frames: 4800).count == 9600, "removing the last effect keeps the graph running")
+}
+
+// Odd buffer sizes, and more frames than the graph's scratch space.
+do {
+    var config = AudioConfig()
+    config.updateChannel("app:a") { $0.volume = 0.7 }
+    let plan = RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK"])["SPK"]!
+    let big = sine(frequency: 220, amplitudeDB: -6, seconds: 0.5)
+    let g1 = RenderGraph(plan: plan, config: config, sampleRate: fs, bank: MeterBank())
+    let g2 = RenderGraph(plan: plan, config: config, sampleRate: fs, bank: MeterBank())
+    let small = renderGraph(g1, sources: [big], frames: 24000, chunk: 37)
+    let whole = renderGraph(g2, sources: [big], frames: 24000, chunk: 24000)
+    var worst: Float = 0
+    for i in 0..<small.count { worst = max(worst, abs(small[i] - whole[i])) }
+    check(worst < 0.0001, "the same sound whatever the buffer size (\(worst))")
+}
+
+// MARK: Recording
+
+do {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("cutout-audio-tests-\(getpid())")
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let signal = sine(frequency: 440, amplitudeDB: -12, seconds: 2)
+    for format in RecordingFormat.allCases {
+        let url = directory.appendingPathComponent("test.\(format.fileExtension)")
+        let tap = RecordTap()
+        guard let recording = FileRecording(url: url, format: format, sampleRate: Double(fs), tap: tap) else {
+            check(false, "\(format) can be written")
+            continue
+        }
+        var data = signal
+        data.withUnsafeMutableBufferPointer { buffer in
+            var done = 0
+            while done < 96000 {
+                tap.write(buffer.baseAddress! + done * 2, frames: 480)
+                done += 480
+                if done % 9600 == 0 { Thread.sleep(forTimeInterval: 0.12) }
+            }
+        }
+        recording.finish()
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        check(size > 1000, "\(format) file has content (\(size) bytes)")
+        if let back = AudioFileLoader.read(url, sampleRate: Double(fs)) {
+            near(Float(back.duration), 2, 0.1, "\(format) is two seconds long")
+            if format != .aac && format != .opus {
+                near(back.left[48000], signal[96000], 0.01, "\(format) is lossless")
+            } else {
+                var peak: Float = 0
+                for v in back.left[24000..<48000] { peak = max(peak, abs(v)) }
+                near(peak, DSP.linear(-12), 0.05, "\(format) keeps the level")
+            }
+        } else {
+            check(false, "\(format) file reads back")
+        }
+        check(tap.dropped == 0, "\(format) recording dropped nothing")
+    }
+
+    // The replay buffer keeps only the last stretch.
+    let replayTap = RecordTap()
+    let replay = ReplayBuffer(seconds: 1, sampleRate: Double(fs), tap: replayTap)
+    var ramp = [Float](repeating: 0, count: 96000 * 2)
+    for i in 0..<96000 { ramp[2 * i] = Float(i) / 96000; ramp[2 * i + 1] = Float(i) / 96000 }
+    ramp.withUnsafeMutableBufferPointer { buffer in
+        var done = 0
+        while done < 96000 {
+            replayTap.write(buffer.baseAddress! + done * 2, frames: 480)
+            done += 480
+            if done % 24000 == 0 { Thread.sleep(forTimeInterval: 0.12) }
+        }
+    }
+    let snapshot = replay.snapshot()
+    check(snapshot.frames == 48000, "the replay buffer holds one second (\(snapshot.frames))")
+    near(snapshot.data[0], 0.5, 0.01, "and it is the last second")
+    let saved = directory.appendingPathComponent("replay.wav")
+    check(replay.save(to: saved, format: .wav), "the replay buffer saves a file")
+    replay.stop()
+
+    // Trim and convert.
+    let source = directory.appendingPathComponent("source.wav")
+    check(AudioExporter.write(interleaved: signal, frames: 96000, sampleRate: Double(fs), to: source, format: .wav), "a file can be written")
+    let trimmed = directory.appendingPathComponent("trim.flac")
+    check(AudioExporter.export(source, from: 0.5, to: 1.5, destination: trimmed, format: .flac), "a file can be trimmed and converted")
+    near(Float(AudioFileLoader.read(trimmed, sampleRate: nil)?.duration ?? 0), 1, 0.05, "the trimmed file is a second long")
+
+    // Playing a file as a source.
+    if let player = FilePlayer(url: source, sampleRate: Double(fs)) {
+        var out = [Float](repeating: 0, count: 960)
+        check(!player.render(into: &out, frames: 480), "a stopped player says it is silent")
+        player.play(loop: false)
+        check(player.render(into: &out, frames: 480), "a playing player renders")
+        near(out[2 * 100], signal[200], 0.001, "and it renders the file")
+        player.play(loop: true, from: 1.99)
+        for _ in 0..<5 { _ = player.render(into: &out, frames: 480) }
+        check(player.isPlaying, "a looping player keeps going past the end")
+        player.play(loop: false, from: 1.99)
+        for _ in 0..<5 { _ = player.render(into: &out, frames: 480) }
+        check(!player.isPlaying, "a player stops at the end")
+    } else { check(false, "a file can be loaded for playback") }
+}
+
 print(failures == 0 ? "Audio tests: all \(checks) checks passed." : "Audio tests: \(failures) of \(checks) checks FAILED.")
 exit(failures == 0 ? 0 : 1)
