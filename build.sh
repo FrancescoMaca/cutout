@@ -62,6 +62,16 @@ if ! xcrun swiftc -O -suppress-warnings -target "$(uname -m)-apple-macos14.6" -o
 fi
 tail -n 1 build/spotlight-tests.log
 
+# The audio add-on's DSP: filters, dynamics, loudness and the effects, on signals made in the test.
+if ! xcrun swiftc -O -suppress-warnings -default-isolation MainActor -target "$(uname -m)-apple-macos14.6" -o build/audio-tests \
+        Addons/AudioMixer/Core/*.swift Tests/AudioTests/main.swift > build/audio-tests.log 2>&1 \
+        || ! build/audio-tests >> build/audio-tests.log 2>&1; then
+    cat build/audio-tests.log
+    echo "The audio tests failed, so Cutout wasn't built. Full log: build/audio-tests.log"
+    exit 1
+fi
+tail -n 1 build/audio-tests.log
+
 if ! xcodebuild -project Cutout.xcodeproj -scheme Cutout -configuration Release \
         -derivedDataPath build/DerivedData build > build/build.log 2>&1; then
     echo "Build failed. Errors:"
