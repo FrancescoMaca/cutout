@@ -75,6 +75,10 @@ struct RoutingView: View {
                 .pickerStyle(.segmented).labelsHidden().frame(width: 190)
                 legend
                 Spacer()
+                if mode == "nodes" {
+                    Button { UserDefaults.standard.set("{}", forKey: "audioNodeY") } label: { Label("Arrange", systemImage: "rectangle.3.group") }
+                        .help("Put the channels back in order")
+                }
                 Button { newBus = true } label: { Label("New Bus", systemImage: "plus") }
                     .help("A bus mixes several sources into one, to send on together")
             }
@@ -157,6 +161,11 @@ struct RoutingInspector: View {
                     HStack(spacing: 8) {
                         ChannelIcon(engine: engine, endpoint: node, size: 30)
                         Text(engine.name(of: node)).font(MX.sectionFont)
+                    }
+                    if let busID = Endpoint.value(node, prefix: "bus:"), let bus = engine.config.buses.first(where: { $0.id == busID }) {
+                        TextField("Name", text: Binding(get: { bus.name }, set: { v in engine.edit { c in if let i = c.buses.firstIndex(where: { $0.id == busID }) { c.buses[i].name = v } } }))
+                            .textFieldStyle(.roundedBorder)
+                        Button("Delete Bus", role: .destructive) { engine.removeBus(busID); selection = RoutingSelection() }.controlSize(.small)
                     }
                     let out = engine.routes(from: node)
                     let into = engine.incoming(to: node)
@@ -260,6 +269,10 @@ struct MatrixEditor: View {
                 .contentShape(Rectangle())
                 .onTapGesture { selection = RoutingSelection(cable: nil, node: from) }
                 .onHover { hoverRow = $0 ? from : nil }
+                .contextMenu {
+                    if let id = Endpoint.value(from, prefix: "bus:") { Button("Delete Bus", role: .destructive) { engine.removeBus(id) } }
+                    if !engine.routes(from: from).isEmpty { Button("Disconnect All Routes") { engine.disconnectAll(from) } }
+                }
 
                 ForEach(model.receivers, id: \.self) { to in cellView(from, to) }
             }
@@ -275,6 +288,10 @@ struct MatrixEditor: View {
         .frame(width: cell + 12, height: 70, alignment: .top)
         .background(related(to) ? MX.blue.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 8))
         .onHover { hoverColumn = $0 ? to : nil }
+        .contextMenu {
+            if let id = Endpoint.value(to, prefix: "bus:") { Button("Delete Bus", role: .destructive) { engine.removeBus(id) } }
+            if !engine.incoming(to: to).isEmpty { Button("Disconnect All Routes") { engine.disconnectAll(to) } }
+        }
     }
 
     @ViewBuilder
@@ -343,30 +360,53 @@ struct NodeEditor: View {
     let model: RoutingModel
     @Binding var selection: RoutingSelection
     @Binding var message: String?
+    @AppStorage("audioNodeY") private var positionsJSON = "{}"
 
-    @State private var dragFrom: String?
+    @State private var dragFrom: String?          // a connection being drawn from a port
     @State private var dragPoint: CGPoint = .zero
+    @State private var movingNode: String?        // a node being carried
+    @State private var carry: CGSize = .zero
+    @State private var movingCable: UUID?         // a cable's far end being carried
+    @State private var hoveredReceiver: String?
 
     private let nodeW: CGFloat = 158, nodeH: CGFloat = 44, gap: CGFloat = 12, top: CGFloat = 36
 
+    private var positions: [String: Double] {
+        (try? JSONDecoder().decode([String: Double].self, from: Data(positionsJSON.utf8))) ?? [:]
+    }
+
+    private func savePositions(_ new: [String: Double]) {
+        if let data = try? JSONEncoder().encode(new), let text = String(data: data, encoding: .utf8) { positionsJSON = text }
+    }
+
+    private func columnX(_ endpoint: String, width: CGFloat) -> CGFloat {
+        if model.sources.contains(endpoint) { return 20 }
+        if model.buses.contains(endpoint) { return max((width - nodeW) / 2, 20 + nodeW + 50) }
+        return max(width - nodeW - 20, 20 + nodeW * 2 + 100)
+    }
+
     private func frames(width: CGFloat) -> [String: CGRect] {
         var result: [String: CGRect] = [:]
-        let columns: [([String], CGFloat)] = [(model.sources, 20), (model.buses, max((width - nodeW) / 2, 20 + nodeW + 50)), (model.outputs, max(width - nodeW - 20, 20 + nodeW * 2 + 100))]
-        for (list, x) in columns {
-            for (i, endpoint) in list.enumerated() { result[endpoint] = CGRect(x: x, y: top + CGFloat(i) * (nodeH + gap), width: nodeW, height: nodeH) }
+        let saved = positions
+        for list in [model.sources, model.buses, model.outputs] {
+            for (i, endpoint) in list.enumerated() {
+                let y = saved[endpoint].map { CGFloat($0) } ?? (top + CGFloat(i) * (nodeH + gap))
+                result[endpoint] = CGRect(x: columnX(endpoint, width: width), y: y, width: nodeW, height: nodeH)
+            }
         }
+        if let movingNode, let rect = result[movingNode] { result[movingNode] = rect.offsetBy(dx: carry.width, dy: carry.height) }
         return result
     }
 
-    private func height() -> CGFloat {
-        let count = max(model.sources.count, model.buses.count, model.outputs.count)
-        return top + CGFloat(count) * (nodeH + gap) + 30
+    private func height(_ frames: [String: CGRect]) -> CGFloat {
+        (frames.values.map(\.maxY).max() ?? 0) + 40
     }
 
     var body: some View {
         GeometryReader { proxy in
-            let size = CGSize(width: max(proxy.size.width, 20 + nodeW * 3 + 140), height: max(height(), proxy.size.height))
-            let frames = frames(width: size.width)
+            let width = max(proxy.size.width, 20 + nodeW * 3 + 140)
+            let frames = frames(width: width)
+            let size = CGSize(width: width, height: max(height(frames), proxy.size.height))
             ScrollView([.horizontal, .vertical]) {
                 ZStack(alignment: .topLeading) {
                     Color.clear.contentShape(Rectangle()).onTapGesture { selection = RoutingSelection() }
@@ -375,7 +415,7 @@ struct NodeEditor: View {
                     ForEach(model.senders.filter { engine.playsOnDefault($0) && !$0.hasPrefix("in:") }, id: \.self) { from in
                         if let a = frames[from], let defaultOut = model.defaultOutput, let b = frames[defaultOut] {
                             EdgeShape(from: CGPoint(x: a.maxX, y: a.midY), to: CGPoint(x: b.minX, y: b.midY))
-                                .stroke(MX.signal.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [1, 5], dashPhase: 0))
+                                .stroke(MX.signal.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [1, 5]))
                                 .allowsHitTesting(false)
                         }
                     }
@@ -384,8 +424,9 @@ struct NodeEditor: View {
                         EdgeShape(from: CGPoint(x: a.maxX, y: a.midY), to: dragPoint)
                             .stroke(MX.blue.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [5, 4])).allowsHitTesting(false)
                     }
+                    if let id = selection.cable, let c = engine.config.connections.first(where: { $0.id == id }), let handle = endHandle(c, frames) { handle }
                     ForEach(model.senders + model.outputs.filter { !model.senders.contains($0) }, id: \.self) { endpoint in
-                        if let rect = frames[endpoint] { node(endpoint, rect, frames) }
+                        if let rect = frames[endpoint] { node(endpoint, rect, frames, width: width) }
                     }
                 }
                 .frame(width: size.width, height: size.height)
@@ -396,7 +437,7 @@ struct NodeEditor: View {
 
     private func columnTitles(_ frames: [String: CGRect]) -> some View {
         ZStack(alignment: .topLeading) {
-            title("SOURCES", at: model.sources.first.flatMap { frames[$0]?.minX } ?? 28)
+            title("SOURCES", at: 20)
             if let x = model.buses.first.flatMap({ frames[$0]?.minX }) { title("BUSES", at: x, color: MX.purple) }
             title("OUTPUTS", at: model.outputs.first.flatMap { frames[$0]?.minX } ?? 600)
         }
@@ -406,11 +447,19 @@ struct NodeEditor: View {
         Text(text).font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(color).position(x: x + 40, y: 16)
     }
 
+    // MARK: Cables
+
+    private func point(_ c: Connection, _ frames: [String: CGRect]) -> (CGPoint, CGPoint)? {
+        let toKey = c.to == Endpoint.defaultOutput ? (model.defaultOutput ?? c.to) : c.to
+        guard let a = frames[c.from], let b = frames[toKey] else { return nil }
+        return (CGPoint(x: a.maxX, y: a.midY), CGPoint(x: b.minX, y: b.midY))
+    }
+
     @ViewBuilder
     private func edge(_ c: Connection, _ frames: [String: CGRect]) -> some View {
-        let toKey = c.to == Endpoint.defaultOutput ? (model.defaultOutput ?? c.to) : c.to
-        if let a = frames[c.from], let b = frames[toKey] {
-            let shape = EdgeShape(from: CGPoint(x: a.maxX, y: a.midY), to: CGPoint(x: b.minX, y: b.midY))
+        if let (start, rawEnd) = point(c, frames) {
+            let end = movingCable == c.id ? dragPoint : rawEnd
+            let shape = EdgeShape(from: start, to: end)
             let selected = selection.cable == c.id
             let color: Color = c.enabled ? (c.mute ? MX.warn : MX.blue) : .secondary
             ZStack {
@@ -424,24 +473,62 @@ struct NodeEditor: View {
                         if NSEvent.modifierFlags.contains(.option) { engine.toggleRoute(from: c.from, to: c.to) }
                         selection = RoutingSelection(cable: c.id, node: nil)
                     }
-                    .contextMenu {
-                        Button(c.enabled ? "Switch Off" : "Switch On") { engine.toggleRoute(from: c.from, to: c.to) }
-                        Button(c.mute ? "Unmute Route" : "Mute Route") { engine.edit { cfg in if let i = cfg.connections.firstIndex(where: { $0.id == c.id }) { cfg.connections[i].mute.toggle() } } }
-                        Divider()
-                        Button("Delete Route", role: .destructive) { engine.removeRoute(c.id); selection = RoutingSelection() }
-                    }
-                    .help("\(engine.name(of: c.from)) to \(engine.name(of: c.to))")
+                    .contextMenu { cableMenu(c) }
+                    .help("\(engine.name(of: c.from)) to \(engine.name(of: c.to)). Drag the dot at its end to send it somewhere else.")
             }
         }
     }
 
-    private func node(_ endpoint: String, _ rect: CGRect, _ frames: [String: CGRect]) -> some View {
+    @ViewBuilder
+    private func cableMenu(_ c: Connection) -> some View {
+        Button(c.enabled ? "Switch Off" : "Switch On") { engine.toggleRoute(from: c.from, to: c.to) }
+        Button(c.mute ? "Unmute Route" : "Mute Route") { engine.edit { cfg in if let i = cfg.connections.firstIndex(where: { $0.id == c.id }) { cfg.connections[i].mute.toggle() } } }
+        Menu("Send To") {
+            ForEach(model.receivers.filter { $0 != c.from && $0 != c.to }, id: \.self) { target in
+                Button(engine.name(of: target)) { if let problem = engine.moveRoute(c.id, to: target) { message = problem } }
+            }
+        }
+        Divider()
+        Button("Delete Route", role: .destructive) { engine.removeRoute(c.id); selection = RoutingSelection() }
+    }
+
+    /// The dot at the far end of the selected cable, to pick it up and put it somewhere else.
+    private func endHandle(_ c: Connection, _ frames: [String: CGRect]) -> AnyView? {
+        guard let (_, end) = point(c, frames) else { return nil }
+        let at = movingCable == c.id ? dragPoint : end
+        return AnyView(
+            Circle().fill(MX.blue).frame(width: 14, height: 14)
+                .overlay(Circle().stroke(.white, lineWidth: 2))
+                .contentShape(Circle().inset(by: -8))
+                .position(at)
+                .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("canvas"))
+                    .onChanged { drag in movingCable = c.id; dragPoint = drag.location }
+                    .onEnded { drag in finishCableMove(c, at: drag.location, frames: frames) })
+                .help("Drag to an output or a bus to move this route there")
+        )
+    }
+
+    private func receiver(at point: CGPoint, frames: [String: CGRect], excluding: String? = nil) -> String? {
+        model.receivers.first { $0 != excluding && frames[$0]?.insetBy(dx: -8, dy: -6).contains(point) == true }
+    }
+
+    private func finishCableMove(_ c: Connection, at point: CGPoint, frames: [String: CGRect]) {
+        defer { movingCable = nil }
+        guard let target = receiver(at: point, frames: frames) else { return }
+        if let problem = engine.moveRoute(c.id, to: target) { message = problem }
+    }
+
+    // MARK: Nodes
+
+    private func node(_ endpoint: String, _ rect: CGRect, _ frames: [String: CGRect], width: CGFloat) -> some View {
         let isBus = endpoint.hasPrefix("bus:")
         let isSender = model.senders.contains(endpoint)
         let isReceiver = model.receivers.contains(endpoint)
         let selected = selection.node == endpoint
-        let dropping = dragFrom != nil && isReceiver
-        let problem = dragFrom.flatMap { engine.connectionProblem(from: $0, to: endpoint) }
+        let connecting = dragFrom != nil || (movingNode != nil && model.senders.contains(movingNode ?? "")) || movingCable != nil
+        let source = dragFrom ?? movingNode ?? movingCable.flatMap { id in engine.config.connections.first { $0.id == id }?.from }
+        let dropping = connecting && isReceiver && source != endpoint
+        let problem = source.flatMap { engine.connectionProblem(from: $0, to: endpoint, ignoring: movingCable) }
         return HStack(spacing: 8) {
             ChannelIcon(engine: engine, endpoint: endpoint, size: 26)
             VStack(alignment: .leading, spacing: 1) {
@@ -455,7 +542,8 @@ struct NodeEditor: View {
         .frame(width: rect.width, height: rect.height)
         .background(selected ? MX.blue.opacity(0.14) : (isBus ? MX.purple.opacity(0.12) : MX.fillStrong), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .stroke(dropping ? (problem == nil && dragFrom != endpoint ? MX.blue : MX.record.opacity(0.7)) : (selected ? MX.blue : (isBus ? MX.purple.opacity(0.5) : .clear)), lineWidth: dropping ? 2 : 1.5))
+            .stroke(dropping ? (problem == nil ? MX.blue : MX.record.opacity(0.7)) : (selected ? MX.blue : (isBus ? MX.purple.opacity(0.5) : .clear)), lineWidth: dropping ? 2 : 1.5))
+        .shadow(color: movingNode == endpoint ? .black.opacity(0.4) : .clear, radius: 10, y: 4)
         .overlay(alignment: .leading) { if isReceiver { port().offset(x: -5) } }
         .overlay(alignment: .trailing) {
             if isSender {
@@ -468,7 +556,37 @@ struct NodeEditor: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .onTapGesture { selection = RoutingSelection(cable: nil, node: endpoint) }
+        // Carry the node: up and down to put it where you like, or onto an output to send it there.
+        .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("canvas"))
+            .onChanged { drag in
+                movingNode = endpoint
+                carry = CGSize(width: isSender ? drag.translation.width : 0, height: drag.translation.height)
+                dragPoint = drag.location
+            }
+            .onEnded { drag in finishCarry(endpoint, rect: rect, drag: drag, frames: frames) })
+        .contextMenu { nodeMenu(endpoint) }
         .position(x: rect.midX, y: rect.midY)
+        .zIndex(movingNode == endpoint ? 5 : 0)
+        .help(isSender ? "Drag me onto an output to send me there, or up and down to rearrange" : "Drag up or down to rearrange")
+    }
+
+    @ViewBuilder
+    private func nodeMenu(_ endpoint: String) -> some View {
+        Button("Inspect") { selection = RoutingSelection(cable: nil, node: endpoint) }
+        if model.senders.contains(endpoint) && !engine.routes(from: endpoint).isEmpty {
+            Menu("Send To") {
+                ForEach(model.receivers.filter { $0 != endpoint }, id: \.self) { target in
+                    Button(engine.name(of: target)) { if let p = engine.connectionProblem(from: endpoint, to: target) { message = p } else { engine.toggleRoute(from: endpoint, to: target) } }
+                }
+            }
+        }
+        if engine.routes(from: endpoint).count + engine.incoming(to: endpoint).count > 0 {
+            Button("Disconnect All Routes") { engine.disconnectAll(endpoint); selection = RoutingSelection() }
+        }
+        if let id = Endpoint.value(endpoint, prefix: "bus:") {
+            Divider()
+            Button("Delete Bus", role: .destructive) { engine.removeBus(id); selection = RoutingSelection() }
+        }
     }
 
     private func port(active: Bool = false) -> some View {
@@ -479,7 +597,11 @@ struct NodeEditor: View {
 
     private func finishDrag(from: String, at point: CGPoint, frames: [String: CGRect]) {
         defer { dragFrom = nil }
-        guard let target = model.receivers.first(where: { frames[$0]?.insetBy(dx: -8, dy: -6).contains(point) == true }) else { return }
+        guard let target = receiver(at: point, frames: frames) else { return }
+        connect(from, target)
+    }
+
+    private func connect(_ from: String, _ target: String) {
         if let problem = engine.connectionProblem(from: from, to: target) { message = problem; return }
         if let existing = engine.cable(from: from, to: target) {
             if !existing.enabled { engine.toggleRoute(from: from, to: existing.to) }
@@ -488,5 +610,33 @@ struct NodeEditor: View {
             engine.toggleRoute(from: from, to: target)
             selection = RoutingSelection(cable: engine.cable(from: from, to: target)?.id, node: nil)
         }
+    }
+
+    private func finishCarry(_ endpoint: String, rect: CGRect, drag: DragGesture.Value, frames: [String: CGRect]) {
+        defer { movingNode = nil; carry = .zero }
+        // Let go over an output or a bus: that is a route, and the node goes back where it was.
+        let isSender = model.senders.contains(endpoint)
+        if isSender, let target = receiver(at: drag.location, frames: frames.filter { $0.key != endpoint }, excluding: endpoint),
+           abs(drag.translation.width) > nodeW * 0.6 {
+            connect(endpoint, target)
+            return
+        }
+        // Otherwise it stays where it was dropped, clear of its neighbours in the column.
+        var saved = positions
+        let column = [model.sources, model.buses, model.outputs].first { $0.contains(endpoint) } ?? []
+        var y = max(Double(rect.minY + drag.translation.height), Double(top))
+        let others = column.filter { $0 != endpoint }.compactMap { frames[$0] }
+        var moved = true
+        var guardCount = 0
+        while moved && guardCount < 50 {
+            moved = false; guardCount += 1
+            for other in others where abs(Double(other.minY) - y) < Double(nodeH + 4) {
+                y = Double(other.minY) + (y >= Double(other.minY) ? Double(nodeH + gap) : -Double(nodeH + gap))
+                moved = true
+            }
+            y = max(y, Double(top))
+        }
+        saved[endpoint] = y
+        savePositions(saved)
     }
 }

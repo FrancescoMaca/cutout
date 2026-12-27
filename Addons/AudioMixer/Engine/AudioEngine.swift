@@ -94,6 +94,7 @@ final class AudioEngine: ObservableObject {
     @Published var shortcutProblems: [String] = []
     @Published var canUndo = false
     @Published var canRedo = false
+    var lastStructure = ""
     var undoStack: [AudioConfig] = []
     var redoStack: [AudioConfig] = []
     var lastEditAt = Date.distantPast
@@ -207,7 +208,23 @@ final class AudioEngine: ObservableObject {
     private func apply() {
         for item in active.values { item.runner.graph.update(config) }
         monitor?.runner.graph.update(config)
+        // Moving a slider changes numbers the running graphs already take live. Only a change
+        // to what is connected needs everything looked at again.
+        let key = Self.structureKey(config)
+        if key == lastStructure { return }
+        lastStructure = key
         reconcile()
+    }
+
+    /// What decides which graphs run: the cables, the buses and which sources are touched at all.
+    nonisolated static func structureKey(_ config: AudioConfig) -> String {
+        var parts: [String] = []
+        for c in config.connections { parts.append("\(c.id)\(c.from)>\(c.to)\(c.enabled)") }
+        for b in config.buses { parts.append("bus\(b.id)\(b.excludes.joined(separator: ","))") }
+        for (key, value) in config.strips.sorted(by: { $0.key < $1.key }) { parts.append("\(key)\(value.isNeutral)") }
+        for (key, value) in config.devices.sorted(by: { $0.key < $1.key }) { parts.append("d\(key)\(value.softwareVolume)") }
+        for c in config.clips { parts.append("c\(c.id)") }
+        return parts.joined(separator: "|")
     }
 
     private func scheduleSave() {
@@ -280,7 +297,27 @@ final class AudioEngine: ObservableObject {
         return endpoint
     }
 
+    private static var nameCache: [String: String] = [:]
+    private static var realApps: [String: Bool] = [:]
+
+    /// System services (the sound the keyboard makes, for one) aren't apps with a volume of their own.
+    private func isRealApp(_ bundle: String) -> Bool {
+        if let known = Self.realApps[bundle] { return known }
+        let result = !bundle.hasPrefix("com.apple.audio.")
+            && (NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil
+                || !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty)
+        Self.realApps[bundle] = result
+        return result
+    }
+
     private func appName(_ bundle: String) -> String {
+        if let cached = Self.nameCache[bundle] { return cached }
+        let name = lookUpAppName(bundle)
+        Self.nameCache[bundle] = name
+        return name
+    }
+
+    private func lookUpAppName(_ bundle: String) -> String {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
             return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         }
@@ -340,7 +377,7 @@ final class AudioEngine: ObservableObject {
     private func refreshApps(processes: [AudioObjectID]) {
         var found: [String: (playing: Bool, live: Bool)] = [:]
         for process in processes {
-            guard let owner = AudioProcesses.owner(of: process), AudioProcesses.isActive(process) || AudioProcesses.isPlaying(process) else { continue }
+            guard let owner = AudioProcesses.owner(of: process), isRealApp(owner), AudioProcesses.isActive(process) || AudioProcesses.isPlaying(process) else { continue }
             let playing = AudioProcesses.isPlaying(process)
             let old = found[owner] ?? (false, false)
             found[owner] = (old.playing || playing, true)

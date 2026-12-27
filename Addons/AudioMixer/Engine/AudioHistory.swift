@@ -176,6 +176,18 @@ extension AudioEngine {
         }
     }
 
+    /// Points an existing cable at somewhere else, keeping its gain, delay and channels.
+    @discardableResult
+    func moveRoute(_ id: UUID, to destination: String) -> String? {
+        guard let cable = config.connections.first(where: { $0.id == id }) else { return nil }
+        if cable.to == destination { return nil }
+        if let problem = connectionProblem(from: cable.from, to: destination, ignoring: id) { return problem }
+        edit { if let i = $0.connections.firstIndex(where: { $0.id == id }) { $0.connections[i].to = destination } }
+        return nil
+    }
+
+    func disconnectAll(_ endpoint: String) { edit { $0.connections.removeAll { $0.from == endpoint || $0.to == endpoint } } }
+
     func removeRoute(_ id: UUID) { edit { $0.connections.removeAll { $0.id == id } } }
 
     func removeBus(_ id: String) {
@@ -188,12 +200,12 @@ extension AudioEngine {
     // MARK: What may be connected
 
     /// Why a cable from one thing to another can't be made, or nil when it can.
-    func connectionProblem(from: String, to: String) -> String? {
+    func connectionProblem(from: String, to: String, ignoring: UUID? = nil) -> String? {
         if from == to { return "A channel can't be sent to itself." }
         if !Endpoint.isSource(from) && !Endpoint.isBus(from) { return "Only sources and buses can send sound." }
         if !Endpoint.isBus(to) && !Endpoint.isDevice(to) { return "Sound can only be sent to a bus or an output." }
-        if config.connections.contains(where: { $0.from == from && $0.to == to }) { return nil }
-        let edges = config.connections.filter(\.enabled) + [Connection(from: from, to: to)]
+        if config.connections.contains(where: { $0.from == from && $0.to == to && $0.id != ignoring }) { return ignoring == nil ? nil : "Already connected there." }
+        let edges = config.connections.filter { $0.enabled && $0.id != ignoring } + [Connection(from: from, to: to)]
         if RoutingPlan.acyclic(edges).count < edges.count { return "That would send the sound around in a circle." }
         if let uid = Endpoint.value(from, prefix: "in:"), let input = device(uid: uid), input.transport == .builtIn {
             let outputUID = Endpoint.value(to, prefix: "dev:").map { $0 == "default" ? defaultOutputUID : $0 } ?? nil

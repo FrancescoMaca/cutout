@@ -218,6 +218,7 @@ extension AudioEngine {
         let all = routes(from: endpoint)
         let on = all.filter(\.enabled)
         if on.isEmpty {
+            if endpoint.hasPrefix("in:") { return (all.isEmpty ? "Not routed" : "Routes off", false) }
             return (all.isEmpty ? "Default" : "Default · off", false)
         }
         let names = on.map { name(of: $0.to) }

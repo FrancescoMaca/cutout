@@ -351,6 +351,7 @@ struct Fader: View {
                     .position(x: vertical ? proxy.size.width / 2 : along, y: vertical ? proxy.size.height - along : proxy.size.height / 2)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
+            .animation(dragging ? nil : .smooth(duration: 0.22), value: value)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { drag in
@@ -391,6 +392,8 @@ struct EditableNumber: View {
                     .onChange(of: focused) { if !focused { commit() } }
             } else {
                 Text(String(format: scale == 100 ? "%.0f" : "%.1f", value * scale) + unit)
+                    .contentTransition(.numericText())
+                    .animation(.smooth(duration: 0.2), value: value)
                     .onTapGesture { text = String(format: "%.0f", value * scale); editing = true; focused = true }
             }
         }
