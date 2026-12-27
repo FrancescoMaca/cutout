@@ -251,21 +251,22 @@ struct ChannelStrip: View {
     var body: some View {
         VStack(spacing: 8) {
             header
-            LiveLevels(engine: engine, endpoint: endpoint) { reading, resetClip in
-                HStack(alignment: .top, spacing: 8) {
+            // Only the meter redraws with the sound, so the fader and the rest of the strip are left alone.
+            HStack(alignment: .top, spacing: 8) {
+                LiveLevels(engine: engine, endpoint: endpoint) { reading, resetClip in
                     MeterView(reading: reading, onResetClip: resetClip).frame(height: 168)
-                    Fader(value: Binding(get: { s.volume }, set: { engine.setVolume($0, for: endpoint) }), tint: s.mute ? .gray : MX.blue)
-                        .frame(height: 176)
-                        .opacity(s.mute ? 0.5 : 1)
+                        .overlay(alignment: .bottomLeading) {
+                            if reading.levels.peakDB > -90 {
+                                Text(formatDB(reading.levels.peakDB)).font(.system(size: 8, design: .monospaced)).foregroundStyle(.tertiary).offset(y: 20)
+                            }
+                        }
                 }
-                .frame(height: 188, alignment: .bottom)
-                .overlay(alignment: .bottomLeading) {
-                    if reading.levels.peakDB > -90 {
-                        Text(formatDB(reading.levels.peakDB)).font(.system(size: 8, design: .monospaced)).foregroundStyle(.tertiary).offset(y: 12)
-                    }
-                }
-                .padding(.bottom, 10)
+                Fader(value: Binding(get: { s.volume }, set: { engine.setVolume($0, for: endpoint) }), tint: s.mute ? .gray : MX.blue)
+                    .frame(height: 176)
+                    .opacity(s.mute ? 0.5 : 1)
             }
+            .frame(height: 188, alignment: .bottom)
+            .padding(.bottom, 10)
 
             EditableNumber(value: Binding(get: { s.volume }, set: { engine.setVolume($0, for: endpoint) }), range: 0...1)
 

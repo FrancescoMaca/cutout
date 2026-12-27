@@ -28,8 +28,16 @@ final class AudioMixerAddon: NSObject, CutoutAddon {
         noticeObserver = engine.$notice.sink { [weak self] notice in
             if notice != nil { self?.host?.showToast("toast") }
         }
+        // Every app setting fires this, many times a second at times, so only a change to one of the
+        // audio settings may reconcile the engine.
+        var last = AudioSettings.fingerprint
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak engine] _ in
-            MainActor.assumeIsolated { engine?.reconcile() }
+            MainActor.assumeIsolated {
+                let now = AudioSettings.fingerprint
+                guard now != last else { return }
+                last = now
+                engine?.reconcile()
+            }
         }
     }
 

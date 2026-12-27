@@ -13,6 +13,42 @@ struct EffectsEditor: View {
     @ObservedObject var engine: AudioEngine
     let endpoint: String
     @Environment(\.dismiss) private var dismiss
+    @State private var adding = false
+    @State private var category: EffectCategory = .tone
+
+    /// Categories on the left and their effects on the right, in one popover that stays put
+    /// while the mixer redraws (a menu with submenus closes whenever the window does).
+    private var picker: some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(EffectCategory.allCases.filter { $0 != .plugin }, id: \.self) { item in
+                    Button { category = item } label: {
+                        Text(item.rawValue).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .background(category == item ? MX.blue.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                Divider().padding(.vertical, 4)
+                Button { adding = false; importAutoEq() } label: {
+                    Text("Import AutoEq Profile…").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+            .frame(width: 170)
+            Divider()
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(EffectKind.allCases.filter { $0.category == category }) { kind in
+                    Button { edit { $0.append(EffectSpec(kind: kind)) }; adding = false } label: {
+                        Text(kind.title).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(width: 190)
+        }
+        .padding(8).frame(height: 260)
+    }
 
     private var effects: [EffectSpec] { engine.config.channel(endpoint).effects }
 
@@ -25,18 +61,8 @@ struct EffectsEditor: View {
             HStack {
                 Text("Effects on \(engine.name(of: endpoint))").font(.headline)
                 Spacer()
-                Menu("Add Effect") {
-                    ForEach(EffectCategory.allCases.filter { $0 != .plugin }, id: \.self) { category in
-                        Menu(category.rawValue) {
-                            ForEach(EffectKind.allCases.filter { $0.category == category }) { kind in
-                                Button(kind.title) { edit { $0.append(EffectSpec(kind: kind)) } }
-                            }
-                        }
-                    }
-                    Divider()
-                    Button("Import AutoEq Profile…") { importAutoEq() }
-                }
-                .fixedSize()
+                Button { adding = true } label: { Label("Add Effect", systemImage: "plus") }
+                    .popover(isPresented: $adding, arrowEdge: .bottom) { picker }
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             .padding()

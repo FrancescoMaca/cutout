@@ -121,7 +121,7 @@ struct Inspector: View {
 
                 InspectorSection(title: "Effects") {
                     if s.effects.isEmpty {
-                        Text("None").font(MX.detailFont).foregroundStyle(.secondary)
+                        Button("Add Effects…") { editingEffects = true }.controlSize(.small)
                     } else {
                         ForEach(s.effects) { effect in
                             HStack(spacing: 6) {
@@ -130,7 +130,7 @@ struct Inspector: View {
                             }
                         }
                     }
-                    Button("Edit Effects…") { editingEffects = true }.controlSize(.small)
+                    if !s.effects.isEmpty { Button("Edit Effects…") { editingEffects = true }.controlSize(.small) }
                 }
 
                 if !isDevice || !engine.incoming(to: endpoint).isEmpty {

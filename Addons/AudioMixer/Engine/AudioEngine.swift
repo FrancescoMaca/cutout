@@ -716,5 +716,10 @@ enum AudioSettings {
     static var replaySource: String { defaults.string(forKey: "audioReplaySource") ?? Endpoint.device("default") }
     static var apiEnabled: Bool { defaults.object(forKey: "audioAPIEnabled") as? Bool ?? true }
     static var exclusiveClips: Bool { defaults.bool(forKey: "audioExclusiveClips") }
+    /// Every setting above in one value, to tell whether any of them changed.
+    static var fingerprint: String {
+        [engineEnabled, pauseForRecorders, replayEnabled, exclusiveClips, islandMeters, apiEnabled].map { $0 ? "1" : "0" }.joined()
+            + "|\(recordingFormat.rawValue)|\(recordingsFolder.path)|\(replaySeconds)|\(replaySource)"
+    }
     static var islandMeters: Bool { defaults.object(forKey: "audioIslandMeters") as? Bool ?? true }
 }
