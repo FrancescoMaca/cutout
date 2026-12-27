@@ -59,7 +59,7 @@ enum AudioAction: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .muteAll: return "Mute the Mac's Output"
+        case .muteAll: return "Mute the System Output"
         case .stopClips: return "Stop All Sounds"
         case .saveReplay: return "Save the Replay Buffer"
         case .toggleRecording: return "Start or Stop Recording"

@@ -77,7 +77,7 @@ struct SoundboardView: View {
                 ForEach(categories, id: \.self) { Text($0).tag($0) }
             }.pickerStyle(.menu).labelsHidden().fixedSize()
 
-            Toggle("One at a time", isOn: $exclusive).toggleStyle(.switch).controlSize(.mini).font(MX.detailFont)
+            Toggle("Exclusive Playback", isOn: $exclusive).toggleStyle(.switch).controlSize(.mini).font(MX.detailFont)
                 .help("Starting a pad stops the others")
             Spacer()
             Button { engine.stopAllClips() } label: { Label("Stop All", systemImage: "stop.fill") }

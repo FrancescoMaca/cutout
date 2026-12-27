@@ -69,7 +69,7 @@ struct RoutingView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Picker("", selection: $mode) {
-                    Label("Nodes", systemImage: "point.topleft.down.to.point.bottomright.curvepath").tag("nodes")
+                    Label("Graph", systemImage: "point.topleft.down.to.point.bottomright.curvepath").tag("nodes")
                     Label("Matrix", systemImage: "square.grid.3x3").tag("matrix")
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 190)
@@ -79,7 +79,7 @@ struct RoutingView: View {
                     Button { UserDefaults.standard.set("{}", forKey: "audioNodeY") } label: { Label("Arrange", systemImage: "rectangle.3.group") }
                         .help("Put the channels back in order")
                 }
-                Button { newBus = true } label: { Label("New Bus", systemImage: "plus") }
+                Button { newBus = true } label: { Label("New Mix Bus", systemImage: "plus") }
                     .help("A bus mixes several sources into one, to send on together")
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
@@ -106,7 +106,7 @@ struct RoutingView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: message)
-        .alert("New Bus", isPresented: $newBus) {
+        .alert("New Mix Bus", isPresented: $newBus) {
             TextField("Name", text: $busName)
             Button("Create") {
                 let name = busName.trimmingCharacters(in: .whitespaces)
@@ -120,7 +120,7 @@ struct RoutingView: View {
     private var legend: some View {
         HStack(spacing: 12) {
             legendItem(MX.blue, "Route", dashed: false)
-            legendItem(.secondary, "Switched off", dashed: true)
+            legendItem(.secondary, "Disabled", dashed: true)
             legendItem(MX.signal, "Default", dashed: false, faint: true)
             legendItem(MX.purple, "Bus", dashed: false)
         }
@@ -572,7 +572,7 @@ struct NodeEditor: View {
 
     @ViewBuilder
     private func nodeMenu(_ endpoint: String) -> some View {
-        Button("Inspect") { selection = RoutingSelection(cable: nil, node: endpoint) }
+        Button("Show Inspector") { selection = RoutingSelection(cable: nil, node: endpoint) }
         if model.senders.contains(endpoint) && !engine.routes(from: endpoint).isEmpty {
             Menu("Send To") {
                 ForEach(model.receivers.filter { $0 != endpoint }, id: \.self) { target in

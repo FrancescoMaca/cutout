@@ -151,7 +151,7 @@ struct MixerView: View {
             Button { withAnimation(.easeOut(duration: 0.18)) { layout.toggleGroup(group.id) } } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(collapsed ? 0 : 90))
-                    Text(group.title.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.6)
+                    Text(group.title.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.6)
                     if collapsed { Text("\(group.endpoints.count)").font(.system(size: 10)).foregroundStyle(.tertiary) }
                 }
                 .foregroundStyle(.secondary)
@@ -165,15 +165,17 @@ struct MixerView: View {
                         ChannelStrip(engine: engine, layout: layout, endpoint: endpoint, groupMembers: group.endpoints)
                     }
                 }
+                .frame(maxHeight: .infinity)
                 .transition(.opacity)
             }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     @ViewBuilder
     private var masterView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("MASTER").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+            Text("MASTER").font(.system(size: 11, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
             if let uid = masterUID, engine.device(uid: uid) != nil {
                 ChannelStrip(engine: engine, layout: layout, endpoint: Endpoint.device(uid), groupMembers: [], isMaster: true)
             } else {
@@ -182,6 +184,7 @@ struct MixerView: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 14)
         .frame(maxHeight: .infinity, alignment: .top)
+        .help("The Mac's default output. Its fader sets the volume of everything that plays there.")
     }
 }
 
@@ -248,41 +251,60 @@ struct ChannelStrip: View {
         return true
     }
 
+    private var gainText: String {
+        if s.mute { return "Muted" }
+        let db = s.volume <= 0.0001 ? -Float.infinity : Float(40 * log10(s.volume) + s.boostDB)
+        return db.isInfinite ? "−∞ dB" : String(format: "%@%.1f dB", db > 0 ? "+" : "", db).replacingOccurrences(of: "-", with: "−")
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             header
             // Only the meter redraws with the sound, so the fader and the rest of the strip are left alone.
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 4) {
                 LiveLevels(engine: engine, endpoint: endpoint) { reading, resetClip in
-                    MeterView(reading: reading, onResetClip: resetClip).frame(height: 168)
-                        .overlay(alignment: .bottomLeading) {
-                            if reading.levels.peakDB > -90 {
-                                Text(formatDB(reading.levels.peakDB)).font(.system(size: 8, design: .monospaced)).foregroundStyle(.tertiary).offset(y: 20)
-                            }
+                    MeterView(reading: reading, onResetClip: resetClip)
+                        .overlay(alignment: .top) {
+                            Text(reading.levels.peakDB > -90 ? formatDB(reading.levels.peakDB) : " ")
+                                .font(.system(size: 8, weight: .medium).monospacedDigit()).foregroundStyle(.secondary)
+                                .fixedSize().frame(width: 12, height: 10).offset(y: -12)
                         }
+                        .padding(.top, 12)
                 }
+                .frame(width: 12)
+                FaderScale().frame(width: 20)
                 Fader(value: Binding(get: { s.volume }, set: { engine.setVolume($0, for: endpoint) }), tint: s.mute ? .gray : MX.blue)
-                    .frame(height: 176)
                     .opacity(s.mute ? 0.5 : 1)
             }
-            .frame(height: 188, alignment: .bottom)
-            .padding(.bottom, 10)
+            .frame(minHeight: 120, maxHeight: .infinity)
+            .padding(.bottom, 2)
 
-            EditableNumber(value: Binding(get: { s.volume }, set: { engine.setVolume($0, for: endpoint) }), range: 0...1)
+            VStack(spacing: 1) {
+                EditableNumber(value: Binding(get: { s.volume }, set: { engine.setVolume($0, for: endpoint) }), range: 0...1)
+                Text(gainText).font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                    .help("The gain this fader gives. The meter beside it shows the sound that is passing.")
+            }
 
             HStack(spacing: 4) {
-                LetterToggle(label: "M", isOn: s.mute, tint: MX.record, help: s.mute ? "Unmute" : "Mute") { engine.setMute(!s.mute, for: endpoint) }
+                IconToggle(symbol: s.mute ? "speaker.slash.fill" : "speaker.wave.2.fill", isOn: s.mute, tint: MX.record,
+                           help: s.mute ? "Unmute" : "Mute") { engine.setMute(!s.mute, for: endpoint) }
                 if !isDevice {
                     LetterToggle(label: "S", isOn: s.solo, tint: MX.warn, help: s.solo ? "Stop soloing" : "Hear only this") { engine.setSolo(!s.solo, for: endpoint) }
+                }
+                IconToggle(symbol: "slider.horizontal.3", isOn: selected, tint: MX.blue,
+                           help: s.effects.isEmpty ? "Show inspector" : "Show inspector. \(s.effects.count) effect\(s.effects.count == 1 ? "" : "s") on this channel", dot: !s.effects.isEmpty) {
+                    layout.selected = selected ? nil : endpoint
                 }
             }
 
             if !isDevice { RouteChip(engine: engine, endpoint: endpoint) }
-            else if isMaster { Text("Mac's Output").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1) }
+            else if isMaster { Text("System Output").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).frame(height: 22) }
+            else { Color.clear.frame(height: 22) }
         }
         .padding(.horizontal, 8).padding(.vertical, 10)
         .frame(width: width)
-        .background(selected ? MX.blue.opacity(0.10) : MX.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(maxHeight: .infinity)
+        .background(selected ? MX.blue.opacity(0.10) : (isMaster ? MX.fillStrong : MX.fill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(selected ? MX.blue : (targeted ? MX.blue.opacity(0.6) : .clear), lineWidth: 1.5))
         .opacity(active || isDevice || selected ? 1 : 0.62)
         .contentShape(RoundedRectangle(cornerRadius: 14))
@@ -321,7 +343,7 @@ struct ChannelStrip: View {
 
     @ViewBuilder
     private var menu: some View {
-        Button("Inspect") { layout.selected = endpoint }
+        Button("Show Inspector") { layout.selected = endpoint }
         if !isMaster {
             Button(layout.isPinned(endpoint) ? "Unpin" : "Pin to Front") { layout.togglePin(endpoint) }
             if !groupMembers.isEmpty, let index = groupMembers.firstIndex(of: endpoint) {
@@ -358,7 +380,7 @@ struct RouteChip: View {
                 Section("Buses") { ForEach(buses.filter { $0 != endpoint }, id: \.self) { item($0) } }
             }
             Divider()
-            Button("Use the Mac's Output Only") { engine.edit { $0.connections.removeAll { $0.from == endpoint } } }
+            Button("Use the System Output Only") { engine.edit { $0.connections.removeAll { $0.from == endpoint } } }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: summary.explicit ? "arrow.triangle.branch" : "arrow.right")
@@ -370,7 +392,7 @@ struct RouteChip: View {
             .background((summary.explicit ? MX.blue : Color.primary).opacity(summary.explicit ? 0.14 : 0.06), in: Capsule())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .help("Where \(engine.name(of: endpoint)) plays")
+        .help("\(engine.name(of: endpoint)) plays on: \(summary.text)")
     }
 
     @ViewBuilder

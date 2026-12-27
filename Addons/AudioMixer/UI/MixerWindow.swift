@@ -74,9 +74,9 @@ struct MixerRoot: View {
             .navigationTitle(page.rawValue)
             .toolbar { toolbar }
         }
-        .frame(minWidth: 980, minHeight: 640)
+        .frame(minWidth: 900, minHeight: 560)
         .sheet(isPresented: $showingShortcuts) { ShortcutsSheet(engine: engine) }
-        .alert("Save Current Mix", isPresented: $savingPreset) {
+        .alert("Save Preset", isPresented: $savingPreset) {
             TextField("Name", text: $presetName)
             Button("Save") { if !presetName.trimmingCharacters(in: .whitespaces).isEmpty { engine.saveProfile(named: presetName) }; presetName = "" }
             Button("Cancel", role: .cancel) { presetName = "" }
@@ -98,12 +98,18 @@ struct MixerRoot: View {
             Section("Create", isExpanded: $createOpen) {
                 row(.soundboard); row(.recordings)
             }
-            Section("Presets", isExpanded: $presetsOpen) {
+            Section(isExpanded: $presetsOpen) {
                 ForEach(engine.profiles) { profile in presetRow(profile) }
-                Button { savingPreset = true } label: { Label("Save Current Mix…", systemImage: "plus.circle") }
-                    .buttonStyle(.plain).foregroundStyle(MX.blue).font(.system(size: 12))
                 if engine.profiles.isEmpty {
-                    Text("A preset remembers the whole mix, so you can switch between setups in one click.").font(.system(size: 10)).foregroundStyle(.secondary)
+                    Text("No presets yet").font(.system(size: 12)).foregroundStyle(.tertiary)
+                }
+            } header: {
+                HStack {
+                    Text("Presets")
+                    Spacer()
+                    Button { savingPreset = true } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .help("Save Preset… A preset remembers levels, routes, effects, buses and sounds.")
                 }
             }
         }
@@ -113,7 +119,7 @@ struct MixerRoot: View {
 
     private func row(_ item: MixerPage) -> some View {
         HStack(spacing: 8) {
-            IconBadge(symbol: item.symbol, color: item.color, size: 22)
+            Image(systemName: item.symbol).font(.system(size: 13)).frame(width: 20)
             Text(item.rawValue).font(MX.labelFont)
             Spacer()
             if item == .recordings && !engine.recordings.isEmpty { Circle().fill(MX.record).frame(width: 7, height: 7) }
@@ -124,8 +130,9 @@ struct MixerRoot: View {
         let missing = engine.missingDevices(in: profile)
         return Button { engine.applyProfile(profile.id) } label: {
             HStack(spacing: 8) {
-                Image(systemName: engine.activeProfile == profile.id ? "checkmark.circle.fill" : "circle").foregroundStyle(engine.activeProfile == profile.id ? MX.blue : .secondary).frame(width: 18)
+                Image(systemName: engine.activeProfile == profile.id ? "bookmark.fill" : "bookmark").foregroundStyle(engine.activeProfile == profile.id ? MX.blue : .secondary).font(.system(size: 12)).frame(width: 20)
                 Text(profile.name).font(MX.labelFont).lineLimit(1)
+                    .fontWeight(engine.activeProfile == profile.id ? .semibold : .regular)
                 Spacer()
                 if !missing.isEmpty { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(MX.warn).font(.system(size: 11)).help("Not connected: \(missing.joined(separator: ", ")). Their sound plays on the Mac's output instead.") }
             }

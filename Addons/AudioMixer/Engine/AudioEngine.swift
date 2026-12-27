@@ -296,7 +296,7 @@ final class AudioEngine: ObservableObject {
         if let uid = Endpoint.value(endpoint, prefix: "in:") { return aliases[uid] ?? device(uid: uid)?.name ?? "Input" }
         if let id = Endpoint.value(endpoint, prefix: "clip:") { return config.clips.first { $0.id == id }?.name ?? "Clip" }
         if let id = Endpoint.value(endpoint, prefix: "bus:") { return config.buses.first { $0.id == id }?.name ?? "Bus" }
-        if endpoint == Endpoint.defaultOutput { return "Mac's Output" }
+        if endpoint == Endpoint.defaultOutput { return "System Output" }
         if endpoint == Endpoint.rest { return "Everything Else" }
         if let uid = Endpoint.value(endpoint, prefix: "dev:") { return aliases[uid] ?? device(uid: uid)?.name ?? "Device" }
         if let id = Endpoint.value(endpoint, prefix: "net:") { return network?.peerName(id) ?? "Network"  }

@@ -389,7 +389,7 @@ struct ReplayPanel: View {
                         ForEach([30, 60, 120, 300, 600], id: \.self) { Text($0 < 60 ? "\($0) seconds" : "\($0 / 60) minute\($0 == 60 ? "" : "s")").tag($0) }
                     }.fixedSize().onChange(of: seconds) { engine.updateReplay() }
                     Picker("From", selection: $source) {
-                        Text("Mac's Output").tag(Endpoint.device("default"))
+                        Text("System Output").tag(Endpoint.device("default"))
                         ForEach(engine.apps.map(\.endpoint), id: \.self) { Text(engine.name(of: $0)).tag($0) }
                         ForEach(engine.inputs.filter { !$0.isPrivate }.map { Endpoint.input($0.uid) }, id: \.self) { Text(engine.name(of: $0)).tag($0) }
                     }.fixedSize().onChange(of: source) { engine.updateReplay() }

@@ -231,6 +231,47 @@ struct LetterToggle: View {
     }
 }
 
+/// A mute-style toggle drawn with a symbol; `dot` marks that something is set (effects on).
+struct IconToggle: View {
+    let symbol: String
+    let isOn: Bool
+    let tint: Color
+    let help: String
+    var dot = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 24, height: 22)
+                .foregroundStyle(isOn ? Color.white : (dot ? tint : .secondary))
+                .background(isOn ? tint : MX.fillStrong, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .animation(.easeOut(duration: 0.12), value: isOn)
+    }
+}
+
+/// The fader's marks. The slider is squared into gain, so a mark sits where its dB lands.
+struct FaderScale: View {
+    private let marks: [(Double, String)] = [(1, "0"), (0.5, "−12"), (0.25, "−24"), (0.0625, "−48"), (0, "−∞")]
+    var body: some View {
+        GeometryReader { proxy in
+            let usable = max(proxy.size.height - 18, 1)
+            ForEach(marks, id: \.1) { fraction, label in
+                HStack(spacing: 2) {
+                    Text(label).font(.system(size: 8).monospacedDigit()).lineLimit(1).fixedSize().foregroundStyle(fraction == 1 ? .secondary : .tertiary)
+                    Rectangle().fill(fraction == 1 ? Color.secondary : Color.secondary.opacity(0.4)).frame(width: 4, height: 1)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .position(x: proxy.size.width / 2, y: proxy.size.height - (9 + usable * fraction))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: Level reading
 
 /// What a meter draws: the levels and the peak that is held a moment.

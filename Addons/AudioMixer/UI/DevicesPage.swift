@@ -107,10 +107,10 @@ struct DevicesView: View {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(MX.signal)
                 Text("The Cutout audio driver is installed.").font(MX.detailFont).foregroundStyle(.secondary)
                 Spacer()
-                Button("Remove Driver…") { confirmRemoval = true }.controlSize(.small).disabled(engine.driverBusy)
+                Button("Uninstall Audio Driver…") { confirmRemoval = true }.controlSize(.small).disabled(engine.driverBusy)
             }
-            .confirmationDialog("Remove the audio driver?", isPresented: $confirmRemoval) {
-                Button("Remove Driver", role: .destructive) { engine.removeDriver() }
+            .confirmationDialog("Uninstall the audio driver?", isPresented: $confirmRemoval) {
+                Button("Uninstall Driver", role: .destructive) { engine.removeDriver() }
             } message: {
                 Text("Your virtual devices disappear and apps using them lose their sound until you install it again. Your other audio is cut for a second while the system restarts its audio service. Your list of virtual devices is kept.")
             }
@@ -126,14 +126,14 @@ struct DevicesView: View {
                     }
                     .buttonStyle(.borderedProminent).tint(MX.purple).disabled(engine.driverBusy)
                     if engine.driverStatus == .notLoaded {
-                        Button("Remove Driver…") { confirmRemoval = true }.disabled(engine.driverBusy)
+                        Button("Uninstall Audio Driver…") { confirmRemoval = true }.disabled(engine.driverBusy)
                     }
                 }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(MX.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .confirmationDialog("Remove the audio driver?", isPresented: $confirmRemoval) {
-                Button("Remove Driver", role: .destructive) { engine.removeDriver() }
+            .confirmationDialog("Uninstall the audio driver?", isPresented: $confirmRemoval) {
+                Button("Uninstall Driver", role: .destructive) { engine.removeDriver() }
             }
         case .missingFromAddon:
             Banner(text: "This copy of the add-on has no driver in it. Install the add-on again from Settings.", symbol: "exclamationmark.triangle.fill")
@@ -174,9 +174,9 @@ struct DefaultControl: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if isDefault { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)) }
-                Text(isDefault ? label : "Set \(label)").font(.system(size: 11, weight: .medium))
+                Text(isDefault ? "Default \(label)" : "Set as Default \(label)").font(.system(size: 11, weight: .medium))
             }
-            .frame(width: 118, height: 24)
+            .frame(width: 148, height: 24)
             .foregroundStyle(isDefault ? Color.white : MX.blue)
             .background(isDefault ? MX.blue : MX.blue.opacity(0.12), in: Capsule())
         }
