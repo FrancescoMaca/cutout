@@ -123,6 +123,10 @@ struct IslandView: View {
 
     var body: some View {
         island
+            // The model needs to know how wide the resting island really is, wings included.
+            .onChange(of: layout.settled(as: .closed).size.width, initial: true) { _, width in
+                model.restingWidth = width
+            }
     }
 
     @ViewBuilder

@@ -42,6 +42,8 @@ final class IslandModel: ObservableObject {
     private var returnHomeTask: Task<Void, Never>?
     @Published var closedHeight: CGFloat = IslandHeightResolver.fallbackHeight
     @Published var idleWidth: CGFloat = 190
+    /// How wide the island is at rest, with whatever it shows beside the notch.
+    var restingWidth: CGFloat = 0
     @Published var hasHardwareNotch = false
     /// How far the resting island reaches past the real notch, below it and to each side.
     /// `closedHeight` and `idleWidth` include it.
@@ -564,8 +566,11 @@ final class IslandModel: ObservableObject {
             default: try await self.pause(2.8)
             }
             // Keep it up while the pointer is on it, e.g. while dragging the screenshot away.
-            while self.isPointerInside || NSEvent.pressedMouseButtons != 0 {
+            // A pointer that is only resting on it doesn't keep it forever, but a drag or a press does.
+            var waited = 0.0
+            while NSEvent.pressedMouseButtons != 0 || (self.isPointerInside && waited < 3) {
                 try await self.pause(0.3)
+                waited += 0.3
             }
             self.settle()
         }
@@ -783,7 +788,8 @@ final class IslandModel: ObservableObject {
             // The island stays out of the way until the pointer is done with the whole stretch
             // it could have covered, including the part over the notch itself.
             if !inZone { endMenuBarHold() }
-        } else if inZone, here.distance > idleWidth / 2 + 8 {
+        } else if inZone, here.distance > max(idleWidth, restingWidth) / 2 + 8 {
+            // Only the menu bar beside the island counts: coming up onto the island's own wings from below is a visit to it.
             beginMenuBarHold()
         }
     }
