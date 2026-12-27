@@ -37,6 +37,22 @@ nonisolated enum AudioProcesses {
         return owner > 0 && NSRunningApplication(processIdentifier: owner)?.bundleIdentifier == bundle
     }
 
+    /// The app a process is working for, if it has one: the bundle id to give its volume to.
+    static func owner(of process: AudioObjectID) -> String? {
+        guard let pid = pid(of: process) else { return bundleID(of: process) }
+        if pid == getpid() { return nil }
+        if let responsibleFor {
+            let owner = responsibleFor(pid)
+            if owner > 0, let id = NSRunningApplication(processIdentifier: owner)?.bundleIdentifier { return id }
+        }
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? bundleID(of: process)
+    }
+
+    /// True if this process has an input or an output open, even if it is quiet.
+    static func isActive(_ process: AudioObjectID) -> Bool {
+        uint32(process, kAudioProcessPropertyIsRunning) == 1
+    }
+
     static func isPlaying(_ process: AudioObjectID) -> Bool {
         uint32(process, kAudioProcessPropertyIsRunningOutput) == 1
     }

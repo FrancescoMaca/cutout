@@ -30,5 +30,7 @@
 	<string>Cutout shows a live camera preview when you open the mirror. Nothing is recorded.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Cutout listens to what is playing so the music bars move with it, and so it can play an app through the output and at the volume you choose. Nothing is recorded.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The Audio Mixer add-on can route and record a microphone or other input when you choose to use one. Nothing is recorded unless you start a recording.</string>
 </dict>
 </plist>

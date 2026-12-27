@@ -86,6 +86,8 @@ nonisolated final class ChannelDSP {
     let chain: EffectChain
     var preRecorder: RecordTap?
     var postRecorder: RecordTap?
+    /// A second listener after the channel (the replay buffer), so a recording doesn't take its place.
+    var extraRecorder: RecordTap?
 
     private var gainL: Float = 1, gainR: Float = 1, pan: Float = 0
     private var mono = false
@@ -145,6 +147,7 @@ nonisolated final class ChannelDSP {
         }
         meter.process(p, frames: frames)
         postRecorder?.write(p, frames: frames)
+        extraRecorder?.write(p, frames: frames)
     }
 }
 

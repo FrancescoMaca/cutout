@@ -531,5 +531,18 @@ do {
     } else { check(false, "a file can be loaded for playback") }
 }
 
+// MARK: Devices (reads this Mac's real ones)
+
+do {
+    let devices = AudioDevices.all()
+    check(!devices.isEmpty, "this Mac has audio devices")
+    if let uid = AudioDevices.defaultUID(output: true), let id = AudioDevices.device(uid: uid) {
+        check(devices.contains { $0.uid == uid && $0.isOutput }, "the default output is in the list as an output")
+        check(AudioDevices.uid(of: id) == uid, "a uid maps to a device and back")
+        check(AudioDevices.supportedSampleRates(id).contains(where: { $0 >= 44100 }), "the default output reports sample rates")
+    }
+    check(AudioDevices.device(uid: "no-such-device-uid") == nil, "an unknown uid is not a device")
+}
+
 print(failures == 0 ? "Audio tests: all \(checks) checks passed." : "Audio tests: \(failures) of \(checks) checks FAILED.")
 exit(failures == 0 ? 0 : 1)

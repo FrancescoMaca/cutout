@@ -231,6 +231,15 @@ nonisolated enum RoutingPlan {
             }
         }
 
+        // A clip always has somewhere to play, and an output without a volume of its own, when it is
+        // the default, takes everything the Mac plays so Cutout can set its level.
+        for clip in config.clips where !edges.contains(where: { $0.from == Endpoint.clip(clip.id) }) {
+            edges.append(Connection(id: stableID(Endpoint.clip(clip.id)), from: Endpoint.clip(clip.id), to: defaultDevice))
+        }
+        if config.device(defaultOutput).softwareVolume {
+            edges.append(Connection(id: stableID(Endpoint.rest), from: Endpoint.rest, to: defaultDevice))
+        }
+
         // Loops are cut: a cable that would close one is left out.
         edges = acyclic(edges)
 

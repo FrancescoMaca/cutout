@@ -316,6 +316,13 @@ nonisolated final class FilePlayer {
         duration = samples.duration
     }
 
+    /// Stands in for a file that couldn't be read, so the clip is simply silent.
+    init(silence sampleRate: Double) {
+        left = []; right = []
+        self.sampleRate = sampleRate
+        duration = 0
+    }
+
     var frames: Int { left.count }
     var position: Double { Double(lock.withLock { $0.position }) / sampleRate }
     var isPlaying: Bool { lock.withLock { $0.playing } }
@@ -357,4 +364,14 @@ nonisolated final class FilePlayer {
         _ = lock.withLockIfAvailable { $0 = state }
         return true
     }
+}
+
+/// Anything that can fill a buffer of stereo frames on the audio thread: a clip, a network stream.
+nonisolated protocol AudioPullSource: AnyObject {
+    /// Returns false if there is nothing to hear right now.
+    func pull(into out: UnsafeMutablePointer<Float>, frames: Int) -> Bool
+}
+
+extension FilePlayer: AudioPullSource {
+    func pull(into out: UnsafeMutablePointer<Float>, frames: Int) -> Bool { render(into: out, frames: frames) }
 }
