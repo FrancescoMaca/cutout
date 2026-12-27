@@ -228,6 +228,9 @@ nonisolated final class ReplayBuffer {
 
     func stop() { tap.stop(); timer?.cancel(); timer = nil }
 
+    /// How much sound is held right now, in seconds.
+    var bufferedSeconds: Double { lock.lock(); defer { lock.unlock() }; return Double(min(written, capacity)) / sampleRate }
+
     /// The last `seconds` (or what there is of them), oldest first.
     func snapshot(seconds wanted: Double? = nil) -> (frames: Int, data: [Float]) {
         queue.sync { drain() }
@@ -293,6 +296,17 @@ nonisolated enum AudioExporter {
 
 // MARK: - Playing files as sources
 
+/// How a clip is played: which part, how it fades in and out, and how fast.
+nonisolated struct PlaybackShape: Equatable {
+    var start = 0.0
+    /// Zero plays to the end of the file.
+    var end = 0.0
+    var fadeIn = 0.0
+    var fadeOut = 0.0
+    /// 1 is as recorded. Speed and pitch move together, like a tape.
+    var speed = 1.0
+}
+
 /// A decoded file that plays into the graph as a source: a soundboard clip or a recording.
 nonisolated final class FilePlayer {
     private let left: [Float]
@@ -302,9 +316,11 @@ nonisolated final class FilePlayer {
     let sampleRate: Double
 
     struct State {
-        var position = 0
+        var position = 0.0          // in frames
         var playing = false
         var loop = false
+        var generation = 0          // bumped by anything that isn't the audio thread
+        var shape = PlaybackShape()
     }
 
     /// Up to twenty minutes is held in memory.
@@ -324,44 +340,84 @@ nonisolated final class FilePlayer {
     }
 
     var frames: Int { left.count }
-    var position: Double { Double(lock.withLock { $0.position }) / sampleRate }
+    /// Where playback is in the file, in seconds.
+    var position: Double { lock.withLock { $0.position } / sampleRate }
     var isPlaying: Bool { lock.withLock { $0.playing } }
+    var shape: PlaybackShape { lock.withLock { $0.shape } }
 
-    func play(loop: Bool, from seconds: Double = 0) {
-        lock.withLock {
-            $0.position = min(max(Int(seconds * sampleRate), 0), max(frames - 1, 0))
-            $0.playing = true
-            $0.loop = loop
+    func setShape(_ shape: PlaybackShape) { lock.withLock { $0.shape = shape; $0.generation += 1 } }
+
+    /// Reduced to `count` loudest-sample columns for drawing.
+    func waveform(columns count: Int) -> [Float] {
+        guard frames > 0, count > 0 else { return [] }
+        let per = max(frames / count, 1)
+        return (0..<count).map { column in
+            let from = min(column * per, frames - 1), to = min(from + per, frames)
+            var peak: Float = 0
+            for i in from..<to { peak = max(peak, abs(left[i]), abs(right[i])) }
+            return peak
         }
     }
-    func stop() { lock.withLock { $0.playing = false; $0.position = 0 } }
-    func pause() { lock.withLock { $0.playing = false } }
-    func resume() { lock.withLock { $0.playing = true } }
-    func seek(_ seconds: Double) { lock.withLock { $0.position = min(max(Int(seconds * sampleRate), 0), max(frames - 1, 0)) } }
+
+    private func clampedStart(_ seconds: Double, _ shape: PlaybackShape) -> Double {
+        min(max(seconds * sampleRate, 0), Double(max(frames - 1, 0)))
+    }
+
+    /// `from` is in seconds of the file; by default the clip starts where its trim does.
+    func play(loop: Bool, from seconds: Double? = nil) {
+        lock.withLock {
+            $0.position = clampedStart(seconds ?? $0.shape.start, $0.shape)
+            $0.playing = true
+            $0.loop = loop
+            $0.generation += 1
+        }
+    }
+    func stop() { lock.withLock { $0.playing = false; $0.position = 0; $0.generation += 1 } }
+    func pause() { lock.withLock { $0.playing = false; $0.generation += 1 } }
+    func resume() { lock.withLock { $0.playing = true; $0.generation += 1 } }
+    func setLoop(_ loop: Bool) { lock.withLock { $0.loop = loop; $0.generation += 1 } }
+    func seek(_ seconds: Double) { lock.withLock { $0.position = clampedStart(seconds, $0.shape); $0.generation += 1 } }
 
     /// Audio thread. Fills `frames` stereo frames, with silence once it has finished. Returns
     /// false if nothing was playing.
     func render(into out: UnsafeMutablePointer<Float>, frames count: Int) -> Bool {
         guard var state = lock.withLockIfAvailable({ $0 }), state.playing else { return false }
+        let generation = state.generation
+        let total = Double(left.count)
+        let shape = state.shape
+        let startFrame = min(max(shape.start * sampleRate, 0), max(total - 1, 0))
+        let endFrame = shape.end > shape.start ? min(shape.end * sampleRate, total) : total
+        let fadeIn = max(shape.fadeIn * sampleRate, 0), fadeOut = max(shape.fadeOut * sampleRate, 0)
+        let step = min(max(shape.speed, 0.25), 4)
         var written = 0
         left.withUnsafeBufferPointer { l in
             right.withUnsafeBufferPointer { r in
                 while written < count {
-                    if state.position >= l.count {
-                        if state.loop && l.count > 0 { state.position = 0 } else { state.playing = false; break }
+                    if state.position >= endFrame - 1 {
+                        if state.loop && endFrame > startFrame + 1 { state.position = startFrame } else { state.playing = false; break }
                     }
-                    let n = min(count - written, l.count - state.position)
-                    for i in 0..<n {
-                        out[2 * (written + i)] = l[state.position + i]
-                        out[2 * (written + i) + 1] = r[state.position + i]
-                    }
-                    written += n
-                    state.position += n
+                    let whole = Int(state.position)
+                    let fraction = Float(state.position - Double(whole))
+                    let next = min(whole + 1, l.count - 1)
+                    var sampleL = l[whole] + (l[next] - l[whole]) * fraction
+                    var sampleR = r[whole] + (r[next] - r[whole]) * fraction
+                    var gain: Float = 1
+                    if fadeIn > 0 { gain = Float(min((state.position - startFrame) / fadeIn, 1)) }
+                    if fadeOut > 0 { gain = min(gain, Float(min((endFrame - state.position) / fadeOut, 1))) }
+                    gain = max(gain, 0)
+                    sampleL *= gain; sampleR *= gain
+                    out[2 * written] = sampleL
+                    out[2 * written + 1] = sampleR
+                    written += 1
+                    state.position += step
                 }
             }
         }
         if written < count { memset(out + written * 2, 0, (count - written) * 2 * MemoryLayout<Float>.size) }
-        _ = lock.withLockIfAvailable { $0 = state }
+        // A change made elsewhere while this ran wins.
+        _ = lock.withLockIfAvailable {
+            if $0.generation == generation { $0.position = state.position; $0.playing = state.playing }
+        }
         return true
     }
 }

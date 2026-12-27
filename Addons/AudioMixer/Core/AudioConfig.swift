@@ -99,8 +99,25 @@ nonisolated struct Connection: Codable, Identifiable, Equatable {
     var map = ChannelMap.stereo
     var mute = false
     var effects: [EffectSpec] = []
+    /// A cable that is switched off keeps its gain, delay and channels, and is left out of what runs.
+    var enabled = true
 
     var gain: Float { mute ? 0 : Float(pow(10, gainDB / 20)) }
+}
+
+extension Connection {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        from = try c.decode(String.self, forKey: .from)
+        to = try c.decode(String.self, forKey: .to)
+        gainDB = try c.decodeIfPresent(Double.self, forKey: .gainDB) ?? 0
+        delayMs = try c.decodeIfPresent(Double.self, forKey: .delayMs) ?? 0
+        map = try c.decodeIfPresent(ChannelMap.self, forKey: .map) ?? .stereo
+        mute = try c.decodeIfPresent(Bool.self, forKey: .mute) ?? false
+        effects = try c.decodeIfPresent([EffectSpec].self, forKey: .effects) ?? []
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+    }
 }
 
 nonisolated struct Bus: Codable, Identifiable, Equatable {
@@ -126,6 +143,62 @@ nonisolated struct SoundClip: Codable, Identifiable, Equatable {
     var loop = false
     /// A shortcut that plays it, like "⌃⌥1".
     var shortcut: String?
+    var color = "blue"
+    var symbol = "waveform"
+    var favorite = false
+    var category = ""
+    var mode = ClipMode.restart
+    var trimStart = 0.0
+    var trimEnd = 0.0
+    var fadeIn = 0.0
+    var fadeOut = 0.0
+    var speed = 1.0
+
+    var shape: PlaybackShape { PlaybackShape(start: trimStart, end: trimEnd, fadeIn: fadeIn, fadeOut: fadeOut, speed: speed) }
+}
+
+/// What pressing a pad does while it is already playing, and when it ends.
+nonisolated enum ClipMode: String, Codable, CaseIterable, Identifiable {
+    case restart, once, toggle, hold
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .restart: return "Restart"
+        case .once: return "Play Once"
+        case .toggle: return "Play / Stop"
+        case .hold: return "Hold to Play"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .restart: return "Pressing it again starts over."
+        case .once: return "Pressing it again does nothing until it ends."
+        case .toggle: return "Pressing it again stops it."
+        case .hold: return "Plays while the pad or shortcut is held."
+        }
+    }
+}
+
+extension SoundClip {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        path = try c.decode(String.self, forKey: .path)
+        volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 1
+        loop = try c.decodeIfPresent(Bool.self, forKey: .loop) ?? false
+        shortcut = try c.decodeIfPresent(String.self, forKey: .shortcut)
+        color = try c.decodeIfPresent(String.self, forKey: .color) ?? "blue"
+        symbol = try c.decodeIfPresent(String.self, forKey: .symbol) ?? "waveform"
+        favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+        category = try c.decodeIfPresent(String.self, forKey: .category) ?? ""
+        mode = try c.decodeIfPresent(ClipMode.self, forKey: .mode) ?? .restart
+        trimStart = try c.decodeIfPresent(Double.self, forKey: .trimStart) ?? 0
+        trimEnd = try c.decodeIfPresent(Double.self, forKey: .trimEnd) ?? 0
+        fadeIn = try c.decodeIfPresent(Double.self, forKey: .fadeIn) ?? 0
+        fadeOut = try c.decodeIfPresent(Double.self, forKey: .fadeOut) ?? 0
+        speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 1
+    }
 }
 
 nonisolated struct AudioConfig: Codable, Equatable {
@@ -205,7 +278,7 @@ nonisolated enum RoutingPlan {
 
         // The cables as they will be run: devices resolved, nothing out of nothing, no loops.
         var edges: [Connection] = []
-        for var connection in config.connections {
+        for var connection in config.connections where connection.enabled {
             guard let to = resolved(connection.to), connection.from != to else { continue }
             if Endpoint.isBus(connection.from), config.bus(connection.from) == nil { continue }
             if Endpoint.isBus(to) {

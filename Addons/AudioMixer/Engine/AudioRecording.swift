@@ -39,8 +39,8 @@ extension AudioEngine {
 
     /// Starts a recording of one channel. The file is made as soon as the channel is running.
     @discardableResult
-    func startRecording(_ endpoint: String, afterEffects: Bool = true, format: RecordingFormat = AudioSettings.recordingFormat) -> UUID? {
-        let folder = AudioSettings.recordingsFolder
+    func startRecording(_ endpoint: String, afterEffects: Bool = true, format: RecordingFormat = AudioSettings.recordingFormat, folder customFolder: URL? = nil) -> UUID? {
+        let folder = customFolder ?? AudioSettings.recordingsFolder
         do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) } catch {
             problems["note.recording"] = "The recordings folder can't be used: \(error.localizedDescription)"
             return nil
@@ -65,6 +65,18 @@ extension AudioEngine {
         fileRecordings[id] = nil
         releaseMonitor(recording.endpoint)
         events.send(AudioEvent(name: "recordingStopped", info: ["endpoint": recording.endpoint, "path": recording.url.path]))
+        if recordings.isEmpty { notice = "Recording saved" }
+    }
+
+    /// A recording of several channels at once, each in its own file, together in a folder.
+    @discardableResult
+    func startSession(_ endpoints: [String], afterEffects: Bool, format: RecordingFormat) -> [UUID] {
+        guard !endpoints.isEmpty else { return [] }
+        if endpoints.count == 1 { return startRecording(endpoints[0], afterEffects: afterEffects, format: format).map { [$0] } ?? [] }
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let folder = AudioSettings.recordingsFolder.appendingPathComponent("Session \(stamp.string(from: Date()))", isDirectory: true)
+        return endpoints.compactMap { startRecording($0, afterEffects: afterEffects, format: format, folder: folder) }
     }
 
     func stopAllRecordings() { for recording in recordings { stopRecording(recording.id) } }
@@ -125,6 +137,7 @@ extension AudioEngine {
         let url = folder.appendingPathComponent("Replay " + fileName(for: endpoint, format: format))
         guard buffer.save(to: url, format: format, seconds: seconds) else { return nil }
         events.send(AudioEvent(name: "replaySaved", info: ["path": url.path]))
+        notice = "Replay saved"
         return url
     }
 
@@ -155,6 +168,7 @@ extension AudioEngine {
             $0.strips[Endpoint.clip(id)] = nil
             $0.connections.removeAll { $0.from == Endpoint.clip(id) }
         }
+        refreshShortcuts()
     }
 
     func playClip(_ id: String) {
@@ -171,12 +185,16 @@ extension AudioEngine {
         clipsPlaying.remove(id)
     }
 
+    func pauseClip(_ id: String) { clipPlayers.pause(id) }
+    func resumeClip(_ id: String) { clipPlayers.resume(id); startClipTimer() }
+    func seekClip(_ id: String, to seconds: Double) { clipPlayers.seek(id, seconds) }
+
     func stopAllClips() {
         for id in clipsPlaying { clipPlayers.stop(id) }
         clipsPlaying = []
     }
 
-    private func startClipTimer() {
+    func startClipTimer() {
         guard clipTimer == nil else { return }
         clipTimer = Task { [weak self] in
             while !Task.isCancelled {

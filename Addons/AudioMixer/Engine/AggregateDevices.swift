@@ -42,10 +42,11 @@ extension AudioEngine {
     }
 
     @discardableResult
-    func createAggregate(name: String, members: [String], stacked: Bool) -> Bool {
+    func createAggregate(name: String, members: [String], main: String? = nil, stacked: Bool, drift: Bool = true) -> Bool {
         guard members.count >= 1 else { return false }
-        let spec = AggregateSpec(id: "audiomixer.aggregate." + UUID().uuidString, name: name, members: members, main: members[0], stacked: stacked)
-        guard AudioDevices.createAggregate(name: spec.name, uid: spec.id, members: spec.members, main: spec.main, stacked: spec.stacked) != nil else {
+        var spec = AggregateSpec(id: "audiomixer.aggregate." + UUID().uuidString, name: name, members: members, main: main ?? members[0], stacked: stacked)
+        spec.drift = drift
+        guard AudioDevices.createAggregate(name: spec.name, uid: spec.id, members: spec.members, main: spec.main, stacked: spec.stacked, driftCompensation: drift) != nil else {
             problems["note.aggregate"] = "The device couldn't be created. Check that every device in it is connected."
             return false
         }

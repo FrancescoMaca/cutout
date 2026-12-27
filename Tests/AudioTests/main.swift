@@ -531,6 +531,57 @@ do {
     } else { check(false, "a file can be loaded for playback") }
 }
 
+// MARK: Switched-off cables, clip shapes
+
+do {
+    var config = AudioConfig()
+    config.updateChannel("app:x") { $0.setVolume(0.5) }
+    var cable = Connection(from: "app:x", to: "dev:HDMI")
+    cable.gainDB = -6
+    cable.enabled = false
+    config.connections = [cable]
+    var plans = RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK", "HDMI"])
+    check(plans["HDMI"] == nil && plans["SPK"] != nil, "a switched-off cable sends nothing; the app plays on the default output")
+    config.connections[0].enabled = true
+    plans = RoutingPlan.make(config, defaultOutput: "SPK", outputs: ["SPK", "HDMI"])
+    check(plans["HDMI"] != nil && plans["SPK"] == nil, "switching it back on routes again")
+    check(config.connections[0].gainDB == -6, "and it kept its gain while it was off")
+
+    let old = #"{"id":"11111111-1111-1111-1111-111111111111","from":"app:x","to":"dev:SPK","gainDB":-3,"delayMs":0,"map":"stereo","mute":false,"effects":[]}"#
+    let decoded = try? JSONDecoder().decode(Connection.self, from: Data(old.utf8))
+    check(decoded?.enabled == true && decoded?.gainDB == -3, "a cable saved before switches existed is on")
+    let clipText = #"{"id":"a","name":"b","path":"/x.wav"}"#
+    let clip = try? JSONDecoder().decode(SoundClip.self, from: Data(clipText.utf8))
+    check(clip?.mode == .restart && clip?.speed == 1, "a clip saved before pads had options still opens")
+}
+
+do {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("shape-\(getpid())")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let file = dir.appendingPathComponent("ones.wav")
+    let ones = [Float](repeating: 0.5, count: 48000 * 2 * 2)   // two seconds, stereo
+    _ = AudioExporter.write(interleaved: ones, frames: 96000, sampleRate: 48000, to: file, format: .wav)
+    if let player = FilePlayer(url: file, sampleRate: 48000) {
+        var out = [Float](repeating: 0, count: 2 * 4800)
+        player.setShape(PlaybackShape(start: 0, end: 0, fadeIn: 0.05, fadeOut: 0, speed: 1))
+        player.play(loop: false)
+        _ = player.render(into: &out, frames: 4800)
+        check(out[0] < 0.05 && out[2 * 2400] > 0.2 && abs(out[2 * 4700] - 0.5) < 0.05, "a fade-in rises from silence")
+        player.setShape(PlaybackShape(start: 0.5, end: 0.6, fadeIn: 0, fadeOut: 0, speed: 1))
+        player.play(loop: false)
+        var total = 0
+        for _ in 0..<20 { _ = player.render(into: &out, frames: 4800); total += 4800; if !player.isPlaying { break } }
+        check(!player.isPlaying && total <= 9600, "a trimmed clip stops at its end (\(total) frames)")
+        player.setShape(PlaybackShape(start: 0, end: 0, fadeIn: 0, fadeOut: 0, speed: 2))
+        player.play(loop: false)
+        var rendered = 0
+        while player.isPlaying && rendered < 200 { _ = player.render(into: &out, frames: 4800); rendered += 1 }
+        check(rendered >= 10 && rendered <= 11, "twice the speed takes half the time (\(rendered) blocks)")
+        check(!player.waveform(columns: 50).isEmpty, "a clip can draw its waveform")
+    } else { check(false, "a file can be loaded to test pad shapes") }
+    try? FileManager.default.removeItem(at: dir)
+}
+
 // MARK: Devices (reads this Mac's real ones)
 
 do {

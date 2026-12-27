@@ -12,6 +12,11 @@ struct AudioPaths {
     let root: URL
 
     init() {
+        // A way to run the windows on their own, without touching what is really saved.
+        if let override = ProcessInfo.processInfo.environment["CUTOUT_AUDIO_ROOT"] {
+            root = URL(fileURLWithPath: override, isDirectory: true)
+            return
+        }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         root = support.appendingPathComponent("Cutout/Audio", isDirectory: true)
     }

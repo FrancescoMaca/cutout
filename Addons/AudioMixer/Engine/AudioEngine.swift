@@ -87,6 +87,19 @@ final class AudioEngine: ObservableObject {
     var fileRecordings: [UUID: FileRecording] = [:]
     var clipTimer: Task<Void, Never>?
     @Published var aggregates: [AggregateSpec] = []
+    @Published var profiles: [AudioProfile] = []
+    @Published var aliases: [String: String] = UserDefaults.standard.dictionary(forKey: "audioDeviceAliases") as? [String: String] ?? [:]
+    @Published var notice: String?
+    @Published var activeProfile: UUID?
+    @Published var shortcutProblems: [String] = []
+    @Published var canUndo = false
+    @Published var canRedo = false
+    var undoStack: [AudioConfig] = []
+    var redoStack: [AudioConfig] = []
+    var lastEditAt = Date.distantPast
+    let hotkeys = HotKeys()
+    let waveforms = WaveformCache()
+    var shortcutTargets: [UInt32: ShortcutTarget] = [:]
 
     private static let idleSeconds: TimeInterval = 30
 
@@ -96,6 +109,8 @@ final class AudioEngine: ObservableObject {
         guard !started else { return }
         started = true
         config = AudioStore.loadConfig(paths) ?? AudioMigration.fromAppRoutes() ?? AudioConfig()
+        profiles = AudioStore.load([AudioProfile].self, from: paths.profiles) ?? []
+        refreshShortcuts()
         restoreAggregates()
         devices = visibleDevices()
         knownDeviceUIDs = Set(devices.map(\.uid))
@@ -147,6 +162,7 @@ final class AudioEngine: ObservableObject {
         for (_, buffer) in replay { buffer.stop() }
         replay = [:]
         clipPlayers.stopAll()
+        hotkeys.clear()
         network?.shutDown()
         saveNow()
         destroyAggregates()
@@ -171,14 +187,18 @@ final class AudioEngine: ObservableObject {
         var new = config
         change(&new)
         guard new != config else { return }
+        remember(config)
         config = new
         scheduleSave()
         apply()
+        clipPlayers.update(config.clips)
     }
 
     func replaceConfig(_ new: AudioConfig) {
         guard new != config else { return }
+        remember(config)
         config = new
+        clipPlayers.update(config.clips)
         scheduleSave()
         reconcile()
     }
@@ -235,6 +255,12 @@ final class AudioEngine: ObservableObject {
     }
 
     func device(uid: String) -> AudioDeviceInfo? { devices.first { $0.uid == uid } }
+    func displayName(_ device: AudioDeviceInfo) -> String { aliases[device.uid] ?? device.name }
+    func setAlias(_ alias: String?, for uid: String) {
+        let trimmed = alias?.trimmingCharacters(in: .whitespaces)
+        aliases[uid] = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        UserDefaults.standard.set(aliases, forKey: "audioDeviceAliases")
+    }
     var outputs: [AudioDeviceInfo] { devices.filter(\.isOutput) }
     var inputs: [AudioDeviceInfo] { devices.filter(\.isInput) }
     var defaultOutputUID: String? { AudioDevices.defaultUID(output: true) }
@@ -244,12 +270,12 @@ final class AudioEngine: ObservableObject {
         if let bundle = Endpoint.value(endpoint, prefix: "app:") {
             return apps.first { $0.id == bundle }?.name ?? appName(bundle)
         }
-        if let uid = Endpoint.value(endpoint, prefix: "in:") { return (device(uid: uid)?.name ?? "Input") }
+        if let uid = Endpoint.value(endpoint, prefix: "in:") { return aliases[uid] ?? device(uid: uid)?.name ?? "Input" }
         if let id = Endpoint.value(endpoint, prefix: "clip:") { return config.clips.first { $0.id == id }?.name ?? "Clip" }
         if let id = Endpoint.value(endpoint, prefix: "bus:") { return config.buses.first { $0.id == id }?.name ?? "Bus" }
         if endpoint == Endpoint.defaultOutput { return "Mac's Output" }
         if endpoint == Endpoint.rest { return "Everything Else" }
-        if let uid = Endpoint.value(endpoint, prefix: "dev:") { return device(uid: uid)?.name ?? "Device" }
+        if let uid = Endpoint.value(endpoint, prefix: "dev:") { return aliases[uid] ?? device(uid: uid)?.name ?? "Device" }
         if let id = Endpoint.value(endpoint, prefix: "net:") { return network?.peerName(id) ?? "Network"  }
         return endpoint
     }
@@ -550,7 +576,13 @@ final class AudioEngine: ObservableObject {
             wanted.append(app.endpoint)
             monitorFeeds.append(SourceFeed(endpoint: app.endpoint, processes: own))
         }
-        let key = zip(wanted, monitorFeeds).map { "\($0)=\($1.processes.map(String.init).joined(separator: ","))" }.joined(separator: "|") + "@" + defaultUID
+        for (endpoint, count) in monitorRequests where count > 0 {
+            guard let uid = Endpoint.value(endpoint, prefix: "in:"), !handled.contains(endpoint), device(uid: uid) != nil,
+                  AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { continue }
+            wanted.append(endpoint)
+            monitorFeeds.append(SourceFeed(endpoint: endpoint, inputUID: uid))
+        }
+        let key = zip(wanted, monitorFeeds).map { "\($0)=\($1.processes.map(String.init).joined(separator: ","))\($1.inputUID ?? "")" }.joined(separator: "|") + "@" + defaultUID
         if let monitor, monitor.key == key { return false }
 
         if let monitor {
@@ -640,5 +672,6 @@ enum AudioSettings {
     static var replaySeconds: Int { defaults.object(forKey: "audioReplaySeconds") as? Int ?? 60 }
     static var replaySource: String { defaults.string(forKey: "audioReplaySource") ?? Endpoint.device("default") }
     static var apiEnabled: Bool { defaults.object(forKey: "audioAPIEnabled") as? Bool ?? true }
+    static var exclusiveClips: Bool { defaults.bool(forKey: "audioExclusiveClips") }
     static var islandMeters: Bool { defaults.object(forKey: "audioIslandMeters") as? Bool ?? true }
 }

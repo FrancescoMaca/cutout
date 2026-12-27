@@ -8,6 +8,7 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 
 @objc(CutoutAudioMixerAddon)
@@ -16,6 +17,7 @@ final class AudioMixerAddon: NSObject, CutoutAddon {
     private var window: MixerWindowController?
     private var host: CutoutAddonHost?
     private var defaultsObserver: NSObjectProtocol?
+    private var noticeObserver: Any?
 
     func start(host: CutoutAddonHost) {
         self.host = host
@@ -23,6 +25,9 @@ final class AudioMixerAddon: NSObject, CutoutAddon {
         self.engine = engine
         window = MixerWindowController(engine: engine)
         engine.start()
+        noticeObserver = engine.$notice.sink { [weak self] notice in
+            if notice != nil { self?.host?.showToast("toast") }
+        }
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak engine] _ in
             MainActor.assumeIsolated { engine?.reconcile() }
         }
@@ -32,6 +37,7 @@ final class AudioMixerAddon: NSObject, CutoutAddon {
         // Every app gets its sound back.
         if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
         defaultsObserver = nil
+        noticeObserver = nil
         window?.close()
         window = nil
         engine?.shutDown()
@@ -86,12 +92,15 @@ final class AudioMixerAddon: NSObject, CutoutAddon {
     func contributions() -> [[String: Any]] {
         [["slot": AddonContribution.tab, "id": "quick", "title": "Audio", "symbol": "slider.vertical.3", "width": 360.0, "height": 230.0],
          ["slot": AddonContribution.menuItem, "id": "window", "title": "Audio Mixer…"],
+         ["slot": AddonContribution.toast, "id": "toast", "width": 220.0, "height": 40.0],
          ["slot": AddonContribution.musicVolume, "id": "volume"],
          ["slot": AddonContribution.musicOutput, "id": "output"]]
     }
 
     func view(for id: String) -> Any? {
-        guard let engine, id == "quick" else { return nil }
+        guard let engine else { return nil }
+        if id == "toast" { return AnyView(ToastView(engine: engine)) }
+        guard id == "quick" else { return nil }
         return AnyView(QuickMixer(engine: engine, openWindow: { [weak self] in self?.window?.show() }))
     }
 
@@ -112,6 +121,15 @@ final class AudioMixerAddon: NSObject, CutoutAddon {
         default:
             return nil
         }
+    }
+}
+
+struct ToastView: View {
+    @ObservedObject var engine: AudioEngine
+    var body: some View {
+        Label(engine.notice ?? "", systemImage: "checkmark.circle.fill")
+            .font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
