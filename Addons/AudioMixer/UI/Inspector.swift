@@ -152,7 +152,7 @@ struct Inspector: View {
         if !isDevice {
             let routes = engine.routes(from: endpoint)
             if routes.isEmpty {
-                Label("Plays on the Mac's output", systemImage: "arrow.right").font(MX.detailFont).foregroundStyle(.secondary)
+                Label("Plays on the System Output", systemImage: "arrow.right").font(MX.detailFont).foregroundStyle(.secondary)
             }
             ForEach(routes) { route in RouteEditor(engine: engine, connectionID: route.id, showSource: false) }
             RouteChip(engine: engine, endpoint: endpoint)
@@ -213,8 +213,13 @@ struct RouteEditor: View {
                         HStack {
                             Toggle("Mute", isOn: Binding(get: { c.mute }, set: { v in edit { $0.mute = v } })).toggleStyle(.switch).controlSize(.mini)
                             Spacer()
-                            Button("Delete Route", role: .destructive) { engine.removeRoute(connectionID) }.controlSize(.small)
+                            Button("Reset") { edit { $0.gainDB = 0; $0.delayMs = 0; $0.map = .stereo } }.controlSize(.small)
+                                .disabled(c.gainDB == 0 && c.delayMs == 0 && c.map == .stereo).help("Put gain, delay and channels back")
                         }
+                        Text("Switching a route off stops it and keeps its settings. Muting keeps it connected but silent.")
+                            .font(.system(size: 10)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                        Divider()
+                        Button("Delete Route…", role: .destructive) { engine.removeRoute(connectionID) }.controlSize(.small)
                     }
                     .padding(.leading, 4)
                 }

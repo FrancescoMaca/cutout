@@ -17,6 +17,8 @@ struct SoundboardView: View {
     @State private var filter = "all"
     @State private var dropping = false
     @AppStorage("audioExclusiveClips") private var exclusive = false
+    @AppStorage("audioPadSize") private var padSize = "medium"
+    @AppStorage("audioPadList") private var asList = false
 
     private var categories: [String] { Array(Set(engine.config.clips.map(\.category).filter { !$0.isEmpty })).sorted() }
 
@@ -33,14 +35,16 @@ struct SoundboardView: View {
                 toolbar
                 Divider()
                 if engine.config.clips.isEmpty {
-                    EmptyState(symbol: "square.grid.3x3.fill", title: "No sounds yet",
-                               message: "Add sound files, or drop them here. Each one becomes a pad you can play with a click or a shortcut, and send to any output.",
+                    EmptyState(symbol: "square.and.arrow.down", title: "Drop sounds here",
+                               message: "Or add sound files. Each one becomes a pad you can play with a click or a shortcut, and send to any output.",
                                action: ("Add Sound…", addSounds))
+                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.tertiary, style: StrokeStyle(lineWidth: 1.5, dash: [8, 6])).padding(24))
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 12)], spacing: 12) {
+                        let minimum: CGFloat = padSize == "small" ? 170 : (padSize == "large" ? 280 : 220)
+                        LazyVGrid(columns: asList ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: minimum, maximum: minimum + 90), spacing: 12)], spacing: asList ? 8 : 12) {
                             ForEach(visible) { clip in
-                                PadView(engine: engine, clip: clip, selected: selected == clip.id) { selected = clip.id }
+                                PadView(engine: engine, clip: clip, selected: selected == clip.id, compact: asList) { selected = clip.id }
                             }
                         }
                         .padding(18)
@@ -77,11 +81,25 @@ struct SoundboardView: View {
                 ForEach(categories, id: \.self) { Text($0).tag($0) }
             }.pickerStyle(.menu).labelsHidden().fixedSize()
 
-            Toggle("Exclusive Playback", isOn: $exclusive).toggleStyle(.switch).controlSize(.mini).font(MX.detailFont)
-                .help("Starting a pad stops the others")
+            Picker("", selection: $asList) {
+                Image(systemName: "square.grid.2x2").tag(false).help("Grid")
+                Image(systemName: "list.bullet").tag(true).help("List")
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 72)
+            if !asList {
+                Picker("", selection: $padSize) {
+                    Text("S").tag("small"); Text("M").tag("medium"); Text("L").tag("large")
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 84).help("Pad size")
+            }
+            Menu {
+                Picker("Playback", selection: $exclusive) {
+                    Text("Play Together").tag(false)
+                    Text("Exclusive: One Sound at a Time").tag(true)
+                }.pickerStyle(.inline)
+            } label: { Label(exclusive ? "Exclusive" : "Play Together", systemImage: "play.square.stack") }
+                .menuStyle(.button).fixedSize().help("Whether starting a sound stops the others")
             Spacer()
             Button { engine.stopAllClips() } label: { Label("Stop All", systemImage: "stop.fill") }
-                .buttonStyle(.borderedProminent).tint(MX.record).disabled(engine.clipsPlaying.isEmpty)
+                .buttonStyle(.bordered).tint(MX.record).disabled(engine.clipsPlaying.isEmpty)
             Button(action: addSounds) { Label("Add Sound", systemImage: "plus") }
                 .buttonStyle(.borderedProminent).tint(MX.blue)
         }
@@ -108,86 +126,170 @@ struct PadView: View {
     @ObservedObject private var waveforms: WaveformCache
     let clip: SoundClip
     let selected: Bool
+    var compact = false
     let onSelect: () -> Void
     @State private var pressed = false
+    @State private var hovering = false
 
-    init(engine: AudioEngine, clip: SoundClip, selected: Bool, onSelect: @escaping () -> Void) {
+    init(engine: AudioEngine, clip: SoundClip, selected: Bool, compact: Bool = false, onSelect: @escaping () -> Void) {
         self.engine = engine; _waveforms = ObservedObject(wrappedValue: engine.waveforms)
-        self.clip = clip; self.selected = selected; self.onSelect = onSelect
+        self.clip = clip; self.selected = selected; self.compact = compact; self.onSelect = onSelect
     }
 
     private var playing: Bool { engine.clipsPlaying.contains(clip.id) }
+    private var paused: Bool { engine.clipPlayers.isPaused(clip.id) }
     private var tint: Color { ClipColor.color(clip.color) }
+    private var destination: String {
+        let summary = engine.routeSummary(of: Endpoint.clip(clip.id))
+        return summary.explicit ? summary.text : "System Output"
+    }
 
     var body: some View {
         let entry = waveforms.entry(for: clip)
-        ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(tint.opacity(playing ? 0.55 : 0.28).gradient)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .top) {
-                    Image(systemName: clip.symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                    Spacer()
-                    Button { engine.edit { c in if let i = c.clips.firstIndex(where: { $0.id == clip.id }) { c.clips[i].favorite.toggle() } } } label: {
-                        Image(systemName: clip.favorite ? "star.fill" : "star").font(.system(size: 12)).foregroundStyle(clip.favorite ? Color.yellow : .white.opacity(0.5))
-                    }.buttonStyle(.plain).help(clip.favorite ? "Remove from favorites" : "Add to favorites")
-                }
-                Spacer(minLength: 0)
-                Text(clip.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                ZStack(alignment: .leading) {
-                    WaveformBars(peaks: entry?.peaks ?? [], tint: .white.opacity(0.55)).frame(height: 22)
-                    if playing { padProgress(entry: entry) }
-                }
-                HStack {
-                    if let shortcut = Shortcut(text: clip.shortcut) { Text(shortcut.display).font(.system(size: 9, weight: .semibold, design: .rounded)).padding(.horizontal, 5).padding(.vertical, 1).background(.black.opacity(0.25), in: Capsule()) }
-                    if clip.loop { Image(systemName: "repeat").font(.system(size: 9)) }
-                    if clip.mode == .hold { Image(systemName: "hand.tap.fill").font(.system(size: 9)) }
-                    Spacer()
-                    Text(entry.map { duration($0.duration) } ?? "").font(.system(size: 9, design: .rounded).monospacedDigit())
-                }
-                .foregroundStyle(.white.opacity(0.75))
-            }
-            .padding(11)
-        }
-        .frame(height: 118)
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(selected ? Color.white : (playing ? tint : .clear), lineWidth: selected ? 2 : 1.5))
-        .shadow(color: playing ? tint.opacity(0.5) : .clear, radius: 8)
-        .scaleEffect(pressed ? 0.97 : 1)
-        .animation(.easeOut(duration: 0.1), value: pressed)
-        .contentShape(RoundedRectangle(cornerRadius: 16))
-        .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { _ in if !pressed { pressed = true; onSelect(); engine.pressClip(clip.id) } }
-            .onEnded { _ in pressed = false; engine.releaseClip(clip.id) })
-        .contextMenu {
-            Button(playing ? "Stop" : "Play") { playing ? engine.stopClip(clip.id) : engine.pressClip(clip.id) }
-            Button("Edit…") { onSelect() }
-            Button(clip.favorite ? "Remove from Favorites" : "Add to Favorites") { engine.edit { c in if let i = c.clips.firstIndex(where: { $0.id == clip.id }) { c.clips[i].favorite.toggle() } } }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: clip.path)]) }
-            Divider()
-            Button("Remove", role: .destructive) { engine.removeClip(clip.id) }
-        }
-        .accessibilityLabel(clip.name)
-        .accessibilityAddTraits(.isButton)
+        Group { compact ? AnyView(row(entry)) : AnyView(card(entry)) }
+            .background(playing ? tint.opacity(0.10) : (hovering ? MX.fillStrong : MX.fill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(selected ? MX.blue : (playing ? tint.opacity(0.7) : MX.hairline), lineWidth: selected ? 2 : 1))
+            .scaleEffect(pressed ? 0.985 : 1)
+            .animation(.easeOut(duration: 0.1), value: pressed)
+            .animation(.easeOut(duration: 0.15), value: playing)
+            .onHover { hovering = $0 }
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { _ in if !pressed { pressed = true; onSelect(); engine.pressClip(clip.id) } }
+                .onEnded { _ in pressed = false; engine.releaseClip(clip.id) })
+            .contextMenu { menuItems }
+            .accessibilityLabel(clip.name)
+            .accessibilityAddTraits(.isButton)
     }
 
-    private func padProgress(entry: WaveformCache.Entry?) -> some View {
-        TimelineView(.animation(minimumInterval: 0.05)) { _ in
-            let fraction = engine.clipPlayers.progress(clip.id, trim: clip.shape) ?? 0
-            GeometryReader { proxy in
-                Rectangle().fill(.white).frame(width: 2).offset(x: proxy.size.width * fraction)
+    private func card(_ entry: WaveformCache.Entry?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                IconBadge(symbol: clip.symbol, color: tint, size: 28)
+                Spacer()
+                favoriteButton
+                moreMenu
+            }
+            Text(clip.name).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading).help(clip.name)
+            waveform(entry).frame(height: 30)
+            HStack(spacing: 8) {
+                playButton
+                timeText(entry)
+                Spacer(minLength: 0)
+                badges
+            }
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.right").font(.system(size: 9))
+                Text(destination).lineLimit(1)
+            }
+            .font(.system(size: 10)).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .frame(height: 170)
+    }
+
+    private func row(_ entry: WaveformCache.Entry?) -> some View {
+        HStack(spacing: 12) {
+            IconBadge(symbol: clip.symbol, color: tint, size: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(clip.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(destination).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(width: 190, alignment: .leading)
+            waveform(entry).frame(height: 26).frame(maxWidth: .infinity)
+            timeText(entry).frame(width: 90, alignment: .trailing)
+            badges
+            playButton
+            favoriteButton
+            moreMenu
+        }
+        .padding(.horizontal, 12).frame(height: 48)
+    }
+
+    private func waveform(_ entry: WaveformCache.Entry?) -> some View {
+        Group {
+            if playing {
+                TimelineView(.animation(minimumInterval: 0.05)) { _ in
+                    WaveformBars(peaks: entry?.peaks ?? [], tint: .secondary.opacity(0.45), played: tint,
+                                 progress: engine.clipPlayers.progress(clip.id, trim: clip.shape) ?? 0)
+                }
+            } else {
+                WaveformBars(peaks: entry?.peaks ?? [], tint: .secondary.opacity(0.45))
             }
         }
         .allowsHitTesting(false)
     }
 
-    private func duration(_ seconds: Double) -> String {
+    private func timeText(_ entry: WaveformCache.Entry?) -> some View {
+        let total = entry?.duration ?? 0
+        return TimelineView(.periodic(from: .now, by: playing ? 0.25 : 60)) { _ in
+            let position = playing ? (engine.clipPlayers.position(clip.id) ?? 0) : 0
+            Text(playing ? "\(clock(position)) / \(clock(total))" : clock(total))
+                .font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(playing ? .primary : .secondary)
+        }
+    }
+
+    private var playButton: some View {
+        Button { playing ? engine.stopClip(clip.id) : engine.pressClip(clip.id) } label: {
+            Image(systemName: playing ? "stop.fill" : "play.fill").font(.system(size: 10, weight: .bold))
+                .frame(width: 26, height: 26)
+                .foregroundStyle(playing ? Color.white : .primary)
+                .background(playing ? tint : MX.fillStrong, in: Circle())
+        }
+        .buttonStyle(.plain).help(playing ? "Stop" : "Play")
+    }
+
+    private var favoriteButton: some View {
+        Button { engine.edit { c in if let i = c.clips.firstIndex(where: { $0.id == clip.id }) { c.clips[i].favorite.toggle() } } } label: {
+            Image(systemName: clip.favorite ? "star.fill" : "star").font(.system(size: 12))
+                .foregroundStyle(clip.favorite ? Color.yellow : .secondary).frame(width: 22, height: 22)
+        }.buttonStyle(.plain).help(clip.favorite ? "Remove from Favorites" : "Add to Favorites")
+    }
+
+    private var moreMenu: some View {
+        Menu { menuItems } label: {
+            Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).frame(width: 22, height: 22).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("More options")
+    }
+
+    @ViewBuilder
+    private var badges: some View {
+        HStack(spacing: 5) {
+            if clip.loop { Image(systemName: "repeat").help("Loops") }
+            if clip.mode == .hold { Image(systemName: "hand.tap.fill").help("Plays while held") }
+            if let shortcut = Shortcut(text: clip.shortcut) {
+                Text(shortcut.display).font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .padding(.horizontal, 5).padding(.vertical, 1).background(MX.fillStrong, in: Capsule()).help("Shortcut")
+            }
+        }
+        .font(.system(size: 10)).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button(playing ? "Stop" : "Play") { playing ? engine.stopClip(clip.id) : engine.pressClip(clip.id) }
+        Button("Show Inspector") { onSelect() }
+        Button(clip.favorite ? "Remove from Favorites" : "Add to Favorites") { engine.edit { c in if let i = c.clips.firstIndex(where: { $0.id == clip.id }) { c.clips[i].favorite.toggle() } } }
+        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: clip.path)]) }
+        Divider()
+        Button("Remove Sound…", role: .destructive) { engine.removeClip(clip.id) }
+    }
+
+    private func clock(_ seconds: Double) -> String {
         let t = Int(seconds.rounded())
-        return t >= 60 ? String(format: "%d:%02d", t / 60, t % 60) : String(format: "%.1fs", seconds)
+        return String(format: "%d:%02d", t / 60, t % 60)
     }
 }
 
 struct WaveformBars: View {
     let peaks: [Float]
     var tint: Color
+    /// The color of the part already played, when a position is given.
+    var played: Color? = nil
+    var progress: Double = 0
     var body: some View {
         Canvas { context, size in
             guard !peaks.isEmpty else {
@@ -201,7 +303,10 @@ struct WaveformBars: View {
                 let from = Int(Double(i) * per), to = max(Int(Double(i + 1) * per), from + 1)
                 let peak = CGFloat(peaks[from..<min(to, peaks.count)].max() ?? 0)
                 let h = max(peak.squareRoot() * size.height, 1.5)
-                context.fill(Path(roundedRect: CGRect(x: CGFloat(i) * width + 0.5, y: (size.height - h) / 2, width: max(width - 1.5, 1), height: h), cornerRadius: 1), with: .color(tint))
+                context.fill(Path(roundedRect: CGRect(x: CGFloat(i) * width + 0.5, y: (size.height - h) / 2, width: max(width - 1.5, 1), height: h), cornerRadius: 1), with: .color(played != nil && Double(i) / Double(count) < progress ? played! : tint))
+            }
+            if played != nil {
+                context.fill(Path(CGRect(x: size.width * CGFloat(progress) - 1, y: 0, width: 2, height: size.height)), with: .color(.primary))
             }
         }
     }

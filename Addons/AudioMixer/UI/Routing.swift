@@ -37,6 +37,14 @@ struct RoutingModel {
 }
 
 extension AudioEngine {
+    /// A name that tells two same-named devices apart: the second one is "Name (2)".
+    func routingName(_ endpoint: String, among list: [String]) -> String {
+        let base = name(of: endpoint)
+        let same = list.filter { name(of: $0) == base }
+        guard same.count > 1, let index = same.firstIndex(of: endpoint) else { return base }
+        return "\(base) (\(index + 1))"
+    }
+
     /// The cable between two things, counting "the default output" as the device it is.
     func cable(from: String, to: String) -> Connection? {
         config.connections.first { c in
@@ -59,6 +67,8 @@ struct RoutingSelection: Equatable {
 struct RoutingView: View {
     @ObservedObject var engine: AudioEngine
     @AppStorage("audioRoutingMode") private var mode = "nodes"
+    @AppStorage("audioRoutingInspector") private var showInspector = true
+    @State private var fitRequest = 0
     @State private var selection = RoutingSelection()
     @State private var message: String?
     @State private var newBus = false
@@ -76,11 +86,13 @@ struct RoutingView: View {
                 legend
                 Spacer()
                 if mode == "nodes" {
-                    Button { UserDefaults.standard.set("{}", forKey: "audioNodeY") } label: { Label("Arrange", systemImage: "rectangle.3.group") }
-                        .help("Put the channels back in order")
+                    Button { UserDefaults.standard.set("{}", forKey: "audioNodeY"); fitRequest += 1 } label: { Label("Auto Layout", systemImage: "wand.and.stars") }
+                        .help("Put every channel back in its column, in order, and fit the view")
                 }
                 Button { newBus = true } label: { Label("New Mix Bus", systemImage: "plus") }
-                    .help("A bus mixes several sources into one, to send on together")
+                    .help("A mix bus combines several sources into one, to send on together")
+                Button { withAnimation(.easeOut(duration: 0.18)) { showInspector.toggle() } } label: { Label("Show Inspector", systemImage: "sidebar.right") }
+                    .help(showInspector ? "Hide the inspector" : "Show the inspector")
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             Divider()
@@ -89,7 +101,7 @@ struct RoutingView: View {
                     if model.sources.isEmpty && model.buses.isEmpty {
                         EmptyState(symbol: "point.3.connected.trianglepath.dotted", title: "Nothing to route yet", message: "Play something, or connect a microphone, and it shows up here.")
                     } else if mode == "nodes" {
-                        NodeEditor(engine: engine, model: model, selection: $selection, message: $message)
+                        NodeEditor(engine: engine, model: model, selection: $selection, message: $message, fitRequest: fitRequest)
                     } else {
                         MatrixEditor(engine: engine, model: model, selection: $selection, message: $message)
                     }
@@ -101,8 +113,11 @@ struct RoutingView: View {
                             .task(id: message) { try? await Task.sleep(for: .seconds(4)); if self.message == message { withAnimation { self.message = nil } } }
                     }
                 }
-                Divider()
-                RoutingInspector(engine: engine, selection: $selection).frame(width: 250)
+                if showInspector {
+                    Divider()
+                    RoutingInspector(engine: engine, selection: $selection).frame(width: 290)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
         }
         .animation(.easeOut(duration: 0.2), value: message)
@@ -119,9 +134,9 @@ struct RoutingView: View {
 
     private var legend: some View {
         HStack(spacing: 12) {
-            legendItem(MX.blue, "Route", dashed: false)
+            legendItem(MX.blue, "Enabled", dashed: false)
             legendItem(.secondary, "Disabled", dashed: true)
-            legendItem(MX.signal, "Default", dashed: false, faint: true)
+            legendItem(.secondary, "Default", dashed: false, faint: true)
             legendItem(MX.purple, "Bus", dashed: false)
         }
         .font(.system(size: 10)).foregroundStyle(.secondary)
@@ -141,6 +156,7 @@ struct RoutingView: View {
 struct RoutingInspector: View {
     @ObservedObject var engine: AudioEngine
     @Binding var selection: RoutingSelection
+    @State private var showHelp = false
 
     var body: some View {
         ScrollView {
@@ -170,7 +186,7 @@ struct RoutingInspector: View {
                     let out = engine.routes(from: node)
                     let into = engine.incoming(to: node)
                     if out.isEmpty && into.isEmpty {
-                        Text(engine.playsOnDefault(node) ? "Plays on the Mac's output." : "Not sent anywhere. Drag from its right edge to an output, or double-click a cell in the matrix.")
+                        Text(engine.playsOnDefault(node) ? "Plays on the System Output because nothing is sent anywhere on purpose." : "Not sent anywhere. Drag from its right edge to an output, or double-click a cell in the matrix.")
                             .font(MX.detailFont).foregroundStyle(.secondary)
                     }
                     if !out.isEmpty {
@@ -182,12 +198,23 @@ struct RoutingInspector: View {
                         ForEach(into) { RouteEditor(engine: engine, connectionID: $0.id, showSource: true).padding(10).mixerGroup() }
                     }
                 } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Routes").font(MX.sectionFont)
-                        hint("hand.tap", "Click a route or a channel to inspect it.")
-                        hint("hand.tap.fill", "Double-click, or Option-click, to switch a route on or off. Switching off keeps its settings.")
-                        hint("cursorarrow.click.2", "Right-click for the rest, including Delete.")
-                        hint("arrow.right.circle", "Drag from a channel's right edge to connect it.")
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Routes").font(MX.sectionFont)
+                            Spacer()
+                            Button { showHelp = true } label: { Image(systemName: "questionmark.circle") }
+                                .buttonStyle(.plain).foregroundStyle(.secondary).help("How routing works")
+                                .popover(isPresented: $showHelp, arrowEdge: .bottom) {
+                                    VStack(alignment: .leading, spacing: 10) {
+                                        hint("hand.tap", "Click a route or a channel to inspect it.")
+                                        hint("hand.tap.fill", "Double-click, or Option-click, to switch a route on or off. Switching off keeps its settings.")
+                                        hint("cursorarrow.click.2", "Right-click for the rest, including Delete.")
+                                        hint("arrow.right.circle", "Drag from a channel's right edge to connect it.")
+                                        hint("plus.magnifyingglass", "Pinch or use the zoom controls to zoom the graph.")
+                                    }.padding(14).frame(width: 280)
+                                }
+                        }
+                        Text("Select a route or a channel to see and edit it.").font(MX.detailFont).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -231,7 +258,7 @@ struct MatrixEditor: View {
         ScrollView([.horizontal, .vertical]) {
             Grid(horizontalSpacing: 4, verticalSpacing: 4) {
                 GridRow {
-                    Color.clear.frame(width: 190, height: 70)
+                    Color.clear.frame(width: 220, height: 70)
                     ForEach(model.receivers, id: \.self) { to in header(to) }
                 }
                 ForEach(section("Sources", model.sources.filter { $0.hasPrefix("app:") }, "Applications"), id: \.self) { row($0) }
@@ -252,7 +279,7 @@ struct MatrixEditor: View {
         if from.hasPrefix("§") {
             GridRow {
                 Text(from.dropFirst().uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
-                    .frame(width: 190, alignment: .leading).padding(.top, 8)
+                    .frame(width: 220, alignment: .leading).padding(.top, 8)
                 ForEach(model.receivers, id: \.self) { _ in Color.clear.frame(width: cell, height: 1) }
             }
         } else {
@@ -261,9 +288,9 @@ struct MatrixEditor: View {
                     ChannelIcon(engine: engine, endpoint: from, size: 24)
                     Text(engine.name(of: from)).font(MX.labelFont).lineLimit(1)
                     Spacer(minLength: 0)
-                    if from.hasPrefix("in:") && engine.routes(from: from).isEmpty { StatusPill(text: "Not routed") }
+                    if from.hasPrefix("in:") && engine.routes(from: from).isEmpty { Image(systemName: "exclamationmark.circle").font(.system(size: 11)).foregroundStyle(.tertiary).help("Not routed. A microphone is only heard when it is sent somewhere.") }
                 }
-                .frame(width: 190, height: cell, alignment: .leading)
+                .frame(width: 220, height: cell, alignment: .leading)
                 .padding(.horizontal, 6)
                 .background(related(from) || selection.node == from ? MX.blue.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
@@ -282,10 +309,10 @@ struct MatrixEditor: View {
     private func header(_ to: String) -> some View {
         VStack(spacing: 4) {
             ChannelIcon(engine: engine, endpoint: to, size: 26)
-            Text(engine.name(of: to)).font(.system(size: 10, weight: .medium)).lineLimit(2).multilineTextAlignment(.center)
+            Text(engine.routingName(to, among: model.receivers)).font(.system(size: 10, weight: .medium)).lineLimit(2).multilineTextAlignment(.center).help(engine.name(of: to))
             if to == model.defaultOutput { StatusPill(text: "Default", color: MX.blue) }
         }
-        .frame(width: cell + 12, height: 70, alignment: .top)
+        .frame(width: cell + 24, height: 70, alignment: .top)
         .background(related(to) ? MX.blue.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 8))
         .onHover { hoverColumn = $0 ? to : nil }
         .contextMenu {
@@ -299,23 +326,26 @@ struct MatrixEditor: View {
         let cable = engine.cable(from: from, to: to)
         let blocked = from == to ? "Can't send to itself" : (cable == nil ? engine.connectionProblem(from: from, to: to) : nil)
         let implicit = cable == nil && to == model.defaultOutput && engine.playsOnDefault(from)
+        let hovered = hoverRow == from && hoverColumn == to
         ZStack {
             RoundedRectangle(cornerRadius: 8).fill((hoverRow == from || hoverColumn == to) ? MX.fillStrong : MX.fill)
             if let cable {
                 if cable.enabled {
-                    Circle().fill(cable.mute ? MX.warn : MX.blue).frame(width: 16, height: 16)
-                        .overlay { if cable.mute { Image(systemName: "speaker.slash.fill").font(.system(size: 8)).foregroundStyle(.white) } }
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(cable.mute ? MX.warn : MX.blue).frame(width: 22, height: 22)
+                        .overlay { Image(systemName: cable.mute ? "speaker.slash.fill" : "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white) }
                 } else {
-                    Circle().strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])).frame(width: 16, height: 16)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])).frame(width: 22, height: 22)
                 }
-                if selection.cable == cable.id { Circle().stroke(.white, lineWidth: 2).frame(width: 24, height: 24).shadow(color: MX.blue, radius: 3) }
+                if selection.cable == cable.id { RoundedRectangle(cornerRadius: 8).stroke(MX.blue, lineWidth: 2).frame(width: 30, height: 30) }
             } else if implicit {
-                Circle().fill(MX.signal.opacity(0.35)).frame(width: 10, height: 10)
+                Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             } else if blocked != nil {
-                Image(systemName: "minus").font(.system(size: 9)).foregroundStyle(.quaternary)
+                Image(systemName: "nosign").font(.system(size: 10)).foregroundStyle(.quaternary)
+            } else if hovered {
+                Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             }
         }
-        .frame(width: cell + 12, height: cell)
+        .frame(width: cell + 24, height: cell)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { handleCellActivation(engine: engine, from: from, to: to, message: $message); select(from, to) }
         .onTapGesture {
@@ -360,6 +390,9 @@ struct NodeEditor: View {
     let model: RoutingModel
     @Binding var selection: RoutingSelection
     @Binding var message: String?
+    var fitRequest = 0
+    @State private var zoom: CGFloat = 1
+    @State private var pinchBase: CGFloat?
     @AppStorage("audioNodeY") private var positionsJSON = "{}"
 
     @State private var dragFrom: String?          // a connection being drawn from a port
@@ -369,7 +402,7 @@ struct NodeEditor: View {
     @State private var movingCable: UUID?         // a cable's far end being carried
     @State private var hoveredReceiver: String?
 
-    private let nodeW: CGFloat = 158, nodeH: CGFloat = 44, gap: CGFloat = 12, top: CGFloat = 36
+    private let nodeW: CGFloat = 196, nodeH: CGFloat = 50, gap: CGFloat = 12, top: CGFloat = 36
 
     private var positions: [String: Double] {
         (try? JSONDecoder().decode([String: Double].self, from: Data(positionsJSON.utf8))) ?? [:]
@@ -382,7 +415,7 @@ struct NodeEditor: View {
     private func columnX(_ endpoint: String, width: CGFloat) -> CGFloat {
         if model.sources.contains(endpoint) { return 20 }
         if model.buses.contains(endpoint) { return max((width - nodeW) / 2, 20 + nodeW + 50) }
-        return max(width - nodeW - 20, 20 + nodeW * 2 + 100)
+        return max(width - nodeW - 20, 20 + nodeW * 2 + 140)
     }
 
     private func frames(width: CGFloat) -> [String: CGRect] {
@@ -404,35 +437,90 @@ struct NodeEditor: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let width = max(proxy.size.width, 20 + nodeW * 3 + 140)
+            let width = max(proxy.size.width / zoom, 20 + nodeW * 3 + 200)
             let frames = frames(width: width)
             let size = CGSize(width: width, height: max(height(frames), proxy.size.height))
+            let path = relatedPath()
             ScrollView([.horizontal, .vertical]) {
                 ZStack(alignment: .topLeading) {
+                    DotGrid().allowsHitTesting(false)
                     Color.clear.contentShape(Rectangle()).onTapGesture { selection = RoutingSelection() }
                     columnTitles(frames)
                     // Default routes first, so real ones draw over them.
                     ForEach(model.senders.filter { engine.playsOnDefault($0) && !$0.hasPrefix("in:") }, id: \.self) { from in
                         if let a = frames[from], let defaultOut = model.defaultOutput, let b = frames[defaultOut] {
                             EdgeShape(from: CGPoint(x: a.maxX, y: a.midY), to: CGPoint(x: b.minX, y: b.midY))
-                                .stroke(MX.signal.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [1, 5]))
+                                .stroke(Color.secondary.opacity(path.active && !path.nodes.contains(from) ? 0.08 : 0.3), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [0.5, 5]))
                                 .allowsHitTesting(false)
                         }
                     }
-                    ForEach(engine.config.connections) { c in edge(c, frames) }
+                    ForEach(engine.config.connections) { c in edge(c, frames, dim: path.active && !path.edges.contains(c.id)) }
                     if let dragFrom, let a = frames[dragFrom] {
                         EdgeShape(from: CGPoint(x: a.maxX, y: a.midY), to: dragPoint)
                             .stroke(MX.blue.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [5, 4])).allowsHitTesting(false)
                     }
                     if let id = selection.cable, let c = engine.config.connections.first(where: { $0.id == id }), let handle = endHandle(c, frames) { handle }
                     ForEach(model.senders + model.outputs.filter { !model.senders.contains($0) }, id: \.self) { endpoint in
-                        if let rect = frames[endpoint] { node(endpoint, rect, frames, width: width) }
+                        if let rect = frames[endpoint] { node(endpoint, rect, frames, width: width, dim: path.active && !path.nodes.contains(endpoint)) }
                     }
                 }
                 .frame(width: size.width, height: size.height)
                 .coordinateSpace(name: "canvas")
+                .scaleEffect(zoom, anchor: .topLeading)
+                .frame(width: size.width * zoom, height: size.height * zoom, alignment: .topLeading)
             }
+            .simultaneousGesture(MagnifyGesture()
+                .onChanged { value in
+                    if pinchBase == nil { pinchBase = zoom }
+                    zoom = min(max((pinchBase ?? 1) * value.magnification, 0.4), 2)
+                }
+                .onEnded { _ in pinchBase = nil })
+            .overlay(alignment: .bottomTrailing) { zoomControls(fit: { fit(frames, proxy.size) }) }
+            .onChange(of: fitRequest) { fit(frames, proxy.size) }
+            .onAppear { DispatchQueue.main.async { fit(frames, proxy.size) } }
         }
+    }
+
+    private func fit(_ frames: [String: CGRect], _ viewport: CGSize) {
+        let content = CGSize(width: (frames.values.map(\.maxX).max() ?? 0) + 40, height: height(frames))
+        let value = min(viewport.width / max(content.width, 1), viewport.height / max(content.height, 1), 1)
+        withAnimation(.easeOut(duration: 0.2)) { zoom = min(max(value, 0.4), 1) }
+    }
+
+    private func zoomControls(fit: @escaping () -> Void) -> some View {
+        HStack(spacing: 2) {
+            Button { withAnimation(.easeOut(duration: 0.15)) { zoom = max(zoom - 0.1, 0.4) } } label: { Image(systemName: "minus") }
+                .help("Zoom out")
+            Text("\(Int((zoom * 100).rounded()))%").font(.system(size: 11).monospacedDigit()).frame(width: 40)
+            Button { withAnimation(.easeOut(duration: 0.15)) { zoom = min(zoom + 0.1, 2) } } label: { Image(systemName: "plus") }
+                .help("Zoom in")
+            Divider().frame(height: 14).padding(.horizontal, 2)
+            Button("Fit", action: fit).help("Fit everything in the view")
+        }
+        .buttonStyle(.plain).font(.system(size: 11, weight: .medium))
+        .padding(.horizontal, 10).frame(height: 26)
+        .background(.regularMaterial, in: Capsule())
+        .padding(12)
+    }
+
+    /// What a selection touches: following the sound forwards and backwards through buses.
+    private func relatedPath() -> (active: Bool, nodes: Set<String>, edges: Set<UUID>) {
+        var seeds: [String] = []
+        if let id = selection.cable, let c = engine.config.connections.first(where: { $0.id == id }) { seeds = [c.from, c.to] }
+        else if let node = selection.node { seeds = [node] }
+        guard !seeds.isEmpty else { return (false, [], []) }
+        let all = engine.config.connections
+        func resolved(_ e: String) -> String { e == Endpoint.defaultOutput ? (model.defaultOutput ?? e) : e }
+        var nodes = Set(seeds.map(resolved)), edges = Set<UUID>()
+        var forward = seeds, backward = seeds
+        while let current = forward.popLast() {
+            for c in all where c.from == current { edges.insert(c.id); if nodes.insert(resolved(c.to)).inserted { forward.append(c.to) } }
+        }
+        while let current = backward.popLast() {
+            for c in all where resolved(c.to) == resolved(current) { edges.insert(c.id); if nodes.insert(c.from).inserted { backward.append(c.from) } }
+        }
+        if let id = selection.cable { edges.insert(id) }
+        return (true, nodes, edges)
     }
 
     private func columnTitles(_ frames: [String: CGRect]) -> some View {
@@ -456,7 +544,7 @@ struct NodeEditor: View {
     }
 
     @ViewBuilder
-    private func edge(_ c: Connection, _ frames: [String: CGRect]) -> some View {
+    private func edge(_ c: Connection, _ frames: [String: CGRect], dim: Bool = false) -> some View {
         if let (start, rawEnd) = point(c, frames) {
             let end = movingCable == c.id ? dragPoint : rawEnd
             let shape = EdgeShape(from: start, to: end)
@@ -464,7 +552,15 @@ struct NodeEditor: View {
             let color: Color = c.enabled ? (c.mute ? MX.warn : MX.blue) : .secondary
             ZStack {
                 if selected { shape.stroke(.white.opacity(0.25), lineWidth: 8) }
-                shape.stroke(color.opacity(c.enabled ? 0.95 : 0.7), style: StrokeStyle(lineWidth: selected ? 3.5 : 2.5, dash: c.enabled ? [] : [5, 5]))
+                shape.stroke(color.opacity(dim ? 0.18 : (c.enabled ? 0.95 : 0.7)), style: StrokeStyle(lineWidth: selected ? 3.5 : 2.5, dash: c.enabled ? [] : [5, 5]))
+                if selected {
+                    let dx = max(abs(end.x - start.x) * 0.5, 40)
+                    Text(routeLabel(c)).font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(.regularMaterial, in: Capsule())
+                        .position(x: (start.x + 3 * (start.x + dx) + 3 * (end.x - dx) + end.x) / 8, y: (start.y + end.y) / 2)
+                        .allowsHitTesting(false)
+                }
             }
             .overlay {
                 Color.white.opacity(0.001).contentShape(shape.path(in: .zero).strokedPath(StrokeStyle(lineWidth: 16)))
@@ -477,6 +573,13 @@ struct NodeEditor: View {
                     .help("\(engine.name(of: c.from)) to \(engine.name(of: c.to)). Drag the dot at its end to send it somewhere else.")
             }
         }
+    }
+
+    private func routeLabel(_ c: Connection) -> String {
+        var parts = [String(format: "%+.0f dB", c.gainDB)]
+        if c.delayMs > 0 { parts.append("\(Int(c.delayMs)) ms") }
+        if c.mute { parts.append("muted") } else if !c.enabled { parts.append("disabled") }
+        return parts.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -520,7 +623,7 @@ struct NodeEditor: View {
 
     // MARK: Nodes
 
-    private func node(_ endpoint: String, _ rect: CGRect, _ frames: [String: CGRect], width: CGFloat) -> some View {
+    private func node(_ endpoint: String, _ rect: CGRect, _ frames: [String: CGRect], width: CGFloat, dim: Bool = false) -> some View {
         let isBus = endpoint.hasPrefix("bus:")
         let isSender = model.senders.contains(endpoint)
         let isReceiver = model.receivers.contains(endpoint)
@@ -532,9 +635,12 @@ struct NodeEditor: View {
         return HStack(spacing: 8) {
             ChannelIcon(engine: engine, endpoint: endpoint, size: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text(engine.name(of: endpoint)).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                if endpoint == model.defaultOutput { Text("Default output").font(.system(size: 9)).foregroundStyle(MX.blue) }
-                else if endpoint.hasPrefix("in:") && engine.routes(from: endpoint).isEmpty { Text("Not routed").font(.system(size: 9)).foregroundStyle(.secondary) }
+                Text(engine.routingName(endpoint, among: model.senders + model.outputs)).font(.system(size: 13, weight: .semibold)).lineLimit(1).help(engine.name(of: endpoint))
+                if connecting && isReceiver && source != endpoint, let problem {
+                    Text(problem).font(.system(size: 10)).foregroundStyle(MX.record.opacity(0.9)).lineLimit(1)
+                } else {
+                    Text(kind(endpoint)).font(.system(size: 10)).foregroundStyle(endpoint == model.defaultOutput ? MX.blue : .secondary).lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -544,10 +650,11 @@ struct NodeEditor: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .stroke(dropping ? (problem == nil ? MX.blue : MX.record.opacity(0.7)) : (selected ? MX.blue : (isBus ? MX.purple.opacity(0.5) : .clear)), lineWidth: dropping ? 2 : 1.5))
         .shadow(color: movingNode == endpoint ? .black.opacity(0.4) : .clear, radius: 10, y: 4)
-        .overlay(alignment: .leading) { if isReceiver { port().offset(x: -5) } }
+        .opacity(dim ? 0.35 : ((connecting && isReceiver && source != endpoint && problem != nil) ? 0.55 : 1))
+        .overlay(alignment: .leading) { if isReceiver { port().offset(x: -7) } }
         .overlay(alignment: .trailing) {
             if isSender {
-                port(active: dragFrom == endpoint).offset(x: 5)
+                port(active: dragFrom == endpoint).offset(x: 7)
                     .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("canvas"))
                         .onChanged { drag in dragFrom = endpoint; dragPoint = drag.location }
                         .onEnded { drag in finishDrag(from: endpoint, at: drag.location, frames: frames) })
@@ -590,9 +697,22 @@ struct NodeEditor: View {
     }
 
     private func port(active: Bool = false) -> some View {
-        Circle().fill(active ? MX.blue : Color(nsColor: .controlBackgroundColor)).frame(width: 12, height: 12)
+        Circle().fill(active ? MX.blue : Color(nsColor: .controlBackgroundColor)).frame(width: 14, height: 14)
             .overlay(Circle().stroke(active ? MX.blue : Color.secondary.opacity(0.8), lineWidth: 1.5))
-            .contentShape(Circle().inset(by: -6))
+            .contentShape(Circle().inset(by: -9))
+    }
+
+    private func kind(_ endpoint: String) -> String {
+        if endpoint == model.defaultOutput { return "Default output" }
+        if endpoint.hasPrefix("app:") { return "Application" }
+        if endpoint.hasPrefix("clip:") { return "Sound" }
+        if endpoint.hasPrefix("bus:") { let n = engine.incoming(to: endpoint).count; return "Mix bus · \(n) source\(n == 1 ? "" : "s")" }
+        if let uid = Endpoint.value(endpoint, prefix: "in:") {
+            let virtual = engine.device(uid: uid)?.transport == .virtual
+            return virtual ? "Virtual microphone" : (engine.routes(from: endpoint).isEmpty ? "Input · not routed" : "Input")
+        }
+        if let uid = Endpoint.value(endpoint, prefix: "dev:") { return engine.device(uid: uid)?.transport == .virtual ? "Virtual speaker" : "Output" }
+        return ""
     }
 
     private func finishDrag(from: String, at point: CGPoint, frames: [String: CGRect]) {
@@ -638,5 +758,23 @@ struct NodeEditor: View {
         }
         saved[endpoint] = y
         savePositions(saved)
+    }
+}
+
+
+/// A faint grid of dots, so the canvas reads as a space you can work in.
+struct DotGrid: View {
+    var body: some View {
+        Canvas { context, size in
+            let step: CGFloat = 24
+            var path = Path()
+            var y: CGFloat = step / 2
+            while y < size.height {
+                var x: CGFloat = step / 2
+                while x < size.width { path.addEllipse(in: CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6)); x += step }
+                y += step
+            }
+            context.fill(path, with: .color(.primary.opacity(0.12)))
+        }
     }
 }
