@@ -75,6 +75,8 @@ final class AddonManager: ObservableObject {
         let symbol: String
         let color: Color
         let url: URL
+        /// Still being tried out; shown with a Beta mark.
+        var isBeta = false
         /// What the add-on's settings page is made of, for the search to look through.
         let settingTitles: [String]
 
@@ -91,6 +93,7 @@ final class AddonManager: ObservableObject {
         let minAppVersion: String?
         let url: URL
         let sha256: String
+        let beta: Bool?
     }
 
     /// One thing an add-on puts in the island.
@@ -281,6 +284,7 @@ final class AddonManager: ObservableObject {
             summary: info["CutoutAddonSummary"] as? String ?? "",
             symbol: info["CutoutAddonSymbol"] as? String ?? "puzzlepiece.extension.fill",
             color: Self.color(named: info["CutoutAddonColor"] as? String), url: url,
+            isBeta: info["CutoutAddonBeta"] as? Bool ?? false,
             settingTitles: schema.flatMap { ($0["items"] as? [[String: Any]]) ?? [] }
                 .filter { ["toggle", "choice", "slider", "button"].contains($0["type"] as? String) }
                 .compactMap { $0["title"] as? String })

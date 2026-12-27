@@ -54,15 +54,17 @@ for DIR in Addons/*/; do
     SUMMARY=$(/usr/libexec/PlistBuddy -c "Print :CutoutAddonSummary" "$PLIST")
     SYMBOL=$(/usr/libexec/PlistBuddy -c "Print :CutoutAddonSymbol" "$PLIST")
     API=$(/usr/libexec/PlistBuddy -c "Print :CutoutAddonAPIVersion" "$PLIST")
+    MINAPP=$(/usr/libexec/PlistBuddy -c "Print :CutoutAddonMinAppVersion" "$PLIST" 2>/dev/null || echo 0.3.1)
+    BETA=$(/usr/libexec/PlistBuddy -c "Print :CutoutAddonBeta" "$PLIST" 2>/dev/null || echo false)
 
     ZIP="$OUT/$NAME-$VERSION.zip"
     ditto -c -k --keepParent "$BUNDLE" "$ZIP"
     SHA=$(shasum -a 256 "$ZIP" | awk '{print $1}')
-    ENTRIES="$ENTRIES$(python3 - "$ID" "$NAME" "$VERSION" "$SUMMARY" "$SYMBOL" "$API" "$URL_BASE/$(echo "$NAME" | tr '[:upper:]' '[:lower:]')-$VERSION/$NAME-$VERSION.zip" "$SHA" <<'PY'
+    ENTRIES="$ENTRIES$(python3 - "$ID" "$NAME" "$VERSION" "$SUMMARY" "$SYMBOL" "$API" "$MINAPP" "$BETA" "$URL_BASE/$(echo "$NAME" | tr '[:upper:]' '[:lower:]')-$VERSION/$NAME-$VERSION.zip" "$SHA" <<'PY'
 import json, sys
-i, n, v, s, y, a, u, h = sys.argv[1:]
+i, n, v, s, y, a, m, b, u, h = sys.argv[1:]
 print(json.dumps({"id": i, "name": n, "version": v, "summary": s, "symbol": y, "apiVersion": int(a),
-                  "minAppVersion": "0.3.1", "url": u, "sha256": h}) + "\x1e", end="")
+                  "minAppVersion": m, "url": u, "sha256": h, **({"beta": True} if b == "true" else {})}) + "\x1e", end="")
 PY
 )"
     echo "Built $NAME $VERSION"

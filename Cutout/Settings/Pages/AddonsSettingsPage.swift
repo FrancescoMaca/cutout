@@ -35,7 +35,7 @@ struct AddonsSettingsPage: View {
                     }
                 }
                 ForEach(addons.installed) { addon in
-                    row(symbol: addon.symbol, color: addon.color, name: addon.name,
+                    row(symbol: addon.symbol, color: addon.color, name: addon.name, beta: addon.isBeta,
                         detail: "\(addon.version) · \(addon.summary)") {
                         installedControls(addon)
                     }
@@ -56,7 +56,7 @@ struct AddonsSettingsPage: View {
                     }
                 }
                 ForEach(available) { entry in
-                    row(symbol: entry.symbol ?? "puzzlepiece.extension.fill", color: .gray, name: entry.name,
+                    row(symbol: entry.symbol ?? "puzzlepiece.extension.fill", color: .gray, name: entry.name, beta: entry.beta ?? false,
                         detail: "\(entry.version) · \(entry.summary)") {
                         if addons.busy.contains(entry.id) {
                             ProgressView().controlSize(.small)
@@ -120,7 +120,7 @@ struct AddonsSettingsPage: View {
         }
     }
 
-    private func row<Controls: View>(symbol: String, color: Color, name: String, detail: String,
+    private func row<Controls: View>(symbol: String, color: Color, name: String, beta: Bool = false, detail: String,
                                      @ViewBuilder controls: () -> Controls) -> some View {
         SettingsRowContainer {
             HStack(spacing: 10) {
@@ -130,7 +130,16 @@ struct AddonsSettingsPage: View {
                     .frame(width: 26, height: 26)
                     .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(SettingsMetrics.labelFont)
+                    HStack(spacing: 6) {
+                        Text(name).font(SettingsMetrics.labelFont)
+                        if beta {
+                            Text("BETA")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                .background(Color.orange.opacity(0.15), in: Capsule())
+                        }
+                    }
                     Text(detail)
                         .font(SettingsMetrics.detailFont)
                         .foregroundStyle(.secondary)
