@@ -330,6 +330,7 @@ struct Fader: View {
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     @State private var dragging = false
+    @State private var justPressed = false
     private let inset: CGFloat = 9
 
     var body: some View {
@@ -351,12 +352,15 @@ struct Fader: View {
                     .position(x: vertical ? proxy.size.width / 2 : along, y: vertical ? proxy.size.height - along : proxy.size.height / 2)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .animation(dragging ? nil : .smooth(duration: 0.22), value: value)
+            // The thumb glides when the value jumps (a click on the track, a reset, a typed number)
+            // and follows the pointer exactly while it is being dragged.
+            .animation(dragging && !justPressed ? nil : .smooth(duration: 0.22), value: value)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { drag in
                     if !dragging {
-                        dragging = true; onEditingChanged(true)
+                        dragging = true; justPressed = true; onEditingChanged(true)
+                        DispatchQueue.main.async { justPressed = false }
                         if NSEvent.modifierFlags.contains(.option) { value = resting; return }
                     }
                     let raw = vertical ? (proxy.size.height - drag.location.y - inset) / usable : (drag.location.x - inset) / usable
@@ -392,8 +396,6 @@ struct EditableNumber: View {
                     .onChange(of: focused) { if !focused { commit() } }
             } else {
                 Text(String(format: scale == 100 ? "%.0f" : "%.1f", value * scale) + unit)
-                    .contentTransition(.numericText())
-                    .animation(.smooth(duration: 0.2), value: value)
                     .onTapGesture { text = String(format: "%.0f", value * scale); editing = true; focused = true }
             }
         }

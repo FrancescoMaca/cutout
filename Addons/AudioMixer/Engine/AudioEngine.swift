@@ -226,7 +226,8 @@ final class AudioEngine: ObservableObject {
         var parts: [String] = []
         for c in config.connections { parts.append("\(c.id)\(c.from)>\(c.to)\(c.enabled)") }
         for b in config.buses { parts.append("bus\(b.id)\(b.excludes.joined(separator: ","))") }
-        for (key, value) in config.strips.sorted(by: { $0.key < $1.key }) { parts.append("\(key)\(value.isNeutral)") }
+        // Only an app changes what runs when its settings stop being neutral; an input's level is just a number.
+        for (key, value) in config.strips.sorted(by: { $0.key < $1.key }) where key.hasPrefix("app:") { parts.append("\(key)\(value.isNeutral)") }
         for (key, value) in config.devices.sorted(by: { $0.key < $1.key }) { parts.append("d\(key)\(value.softwareVolume)") }
         for c in config.clips { parts.append("c\(c.id)") }
         return parts.joined(separator: "|")

@@ -290,9 +290,11 @@ nonisolated enum RoutingPlan {
             edges.append(connection)
         }
 
-        // A source that has settings but no cable, and a bus that goes nowhere, play to the default output.
+        // An app that has settings but no cable, and a bus that goes nowhere, play to the default output.
+        // A microphone or other input with settings and no cable stays silent: it was never going
+        // to be heard, and changing its level must not start playing it.
         let defaultDevice = Endpoint.device(defaultOutput)
-        for (endpoint, settings) in config.strips where Endpoint.isSource(endpoint) && !settings.isNeutral {
+        for (endpoint, settings) in config.strips where Endpoint.value(endpoint, prefix: "app:") != nil && !settings.isNeutral {
             if !edges.contains(where: { $0.from == endpoint }) {
                 edges.append(Connection(id: stableID(endpoint), from: endpoint, to: defaultDevice))
             }
