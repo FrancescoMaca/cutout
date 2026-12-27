@@ -207,6 +207,19 @@ extension AudioEngine {
         if config.connections.contains(where: { $0.from == from && $0.to == to && $0.id != ignoring }) { return ignoring == nil ? nil : "Already connected there." }
         let edges = config.connections.filter { $0.enabled && $0.id != ignoring } + [Connection(from: from, to: to)]
         if RoutingPlan.acyclic(edges).count < edges.count { return "That would send the sound around in a circle." }
+        // What goes into a virtual device comes straight back out of the same device's input, so the
+        // two ends are one point for the purpose of finding circles.
+        if !virtualDevices.isEmpty {
+            var next: [String: [String]] = [:]
+            for edge in edges { next[edge.from, default: []].append(edge.to) }
+            for device in virtualDevices { next["dev:" + device.id, default: []].append("in:" + device.id) }
+            var seen = Set<String>()
+            var stack = [to]
+            while let node = stack.popLast() {
+                if node == from { return "That would send the sound around in a circle through a virtual device." }
+                if seen.insert(node).inserted { stack.append(contentsOf: next[node] ?? []) }
+            }
+        }
         if let uid = Endpoint.value(from, prefix: "in:"), let input = device(uid: uid), input.transport == .builtIn {
             let outputUID = Endpoint.value(to, prefix: "dev:").map { $0 == "default" ? defaultOutputUID : $0 } ?? nil
             if let outputUID, let output = device(uid: outputUID), output.transport == .builtIn,

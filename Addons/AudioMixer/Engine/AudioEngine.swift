@@ -87,6 +87,10 @@ final class AudioEngine: ObservableObject {
     var fileRecordings: [UUID: FileRecording] = [:]
     var clipTimer: Task<Void, Never>?
     @Published var aggregates: [AggregateSpec] = []
+    @Published var virtualDevices: [VirtualSpec] = []
+    @Published var driverStatus: DriverStatus = .notInstalled
+    @Published var driverBusy = false
+    var lastVirtualPush: Date = .distantPast
     @Published var profiles: [AudioProfile] = []
     @Published var aliases: [String: String] = UserDefaults.standard.dictionary(forKey: "audioDeviceAliases") as? [String: String] ?? [:]
     @Published var notice: String?
@@ -113,6 +117,7 @@ final class AudioEngine: ObservableObject {
         profiles = AudioStore.load([AudioProfile].self, from: paths.profiles) ?? []
         refreshShortcuts()
         restoreAggregates()
+        loadVirtualDevices()
         devices = visibleDevices()
         knownDeviceUIDs = Set(devices.map(\.uid))
 
@@ -344,7 +349,7 @@ final class AudioEngine: ObservableObject {
 
     func refreshDevices() { devicesChanged() }
 
-    private func devicesChanged() {
+    func devicesChanged() {
         let new = visibleDevices()
         let newUIDs = Set(new.map(\.uid))
         for uid in newUIDs.subtracting(knownDeviceUIDs) {
@@ -355,6 +360,7 @@ final class AudioEngine: ObservableObject {
         }
         if new != devices { devices = new }
         knownDeviceUIDs = newUIDs
+        syncVirtualDevices()
         if let output = defaultOutputUID { events.send(AudioEvent(name: "outputChanged", info: ["uid": output])) }
         reconcile()
     }

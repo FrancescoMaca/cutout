@@ -72,6 +72,20 @@ if ! xcrun swiftc -O -suppress-warnings -default-isolation MainActor -target "$(
 fi
 tail -n 1 build/audio-tests.log
 
+# The virtual-device driver, loaded into a pretend audio server and played a loopback.
+DRV=build/driver-test/CutoutAudio.driver
+rm -rf build/driver-test && mkdir -p $DRV/Contents/MacOS
+cp Addons/AudioMixer/Driver/Info.plist $DRV/Contents/
+if ! xcrun clang -bundle -O2 -mmacosx-version-min=14.6 -framework CoreAudio -framework CoreFoundation \
+        -o $DRV/Contents/MacOS/CutoutAudio Addons/AudioMixer/Driver/CutoutAudio.c > build/driver-tests.log 2>&1 \
+        || ! xcrun clang -o build/driver-test/host Tests/DriverTests/host.c -framework CoreAudio -framework CoreFoundation >> build/driver-tests.log 2>&1 \
+        || ! build/driver-test/host $DRV/Contents/MacOS/CutoutAudio >> build/driver-tests.log 2>&1; then
+    cat build/driver-tests.log
+    echo "The audio driver's tests failed, so Cutout wasn't built. Full log: build/driver-tests.log"
+    exit 1
+fi
+tail -n 1 build/driver-tests.log
+
 if ! xcodebuild -project Cutout.xcodeproj -scheme Cutout -configuration Release \
         -derivedDataPath build/DerivedData build > build/build.log 2>&1; then
     echo "Build failed. Errors:"

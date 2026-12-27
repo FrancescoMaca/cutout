@@ -13,6 +13,8 @@ import SwiftUI
 struct DevicesView: View {
     @ObservedObject var engine: AudioEngine
     @State private var creating = false
+    @State private var creatingVirtual = false
+    @State private var confirmRemoval = false
     @State private var expanded: Set<String> = []
 
     private var visible: [AudioDeviceInfo] { engine.devices.filter { !$0.isPrivate } }
@@ -23,8 +25,7 @@ struct DevicesView: View {
             VStack(alignment: .leading, spacing: 26) {
                 group("Outputs", "hifispeaker.fill", visible.filter { $0.isOutput && plain($0) })
                 group("Inputs", "mic.fill", visible.filter { $0.isInput && plain($0) })
-                group("Virtual Devices", "cube.transparent", visible.filter { $0.transport == .virtual }, tint: MX.purple,
-                      empty: "No virtual devices are installed. Apps like BlackHole add them, and they show up here.")
+                virtualSection
                 combined
                 if let problem = engine.problems["note.aggregate"] { Banner(text: problem, symbol: "exclamationmark.triangle.fill") }
             }
@@ -33,6 +34,8 @@ struct DevicesView: View {
             .frame(maxWidth: .infinity)
         }
         .sheet(isPresented: $creating) { CombinedDeviceSheet(engine: engine) }
+        .sheet(isPresented: $creatingVirtual) { VirtualDeviceSheet(engine: engine) }
+        .onAppear { engine.refreshDriverStatus() }
     }
 
     private func group(_ title: String, _ symbol: String, _ list: [AudioDeviceInfo], tint: Color = .secondary, empty: String? = nil) -> some View {
@@ -50,6 +53,90 @@ struct DevicesView: View {
                 }
                 .mixerGroup()
             }
+        }
+    }
+
+    // MARK: Virtual devices
+
+    private var virtualSection: some View {
+        let live = visible.filter { $0.transport == .virtual }
+        let pending = engine.virtualDevices.filter { spec in !live.contains { $0.uid == spec.id } }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Virtual Devices", systemImage: "cube.transparent").font(MX.sectionFont).foregroundStyle(MX.purple)
+                Spacer()
+                Button { creatingVirtual = true } label: { Label("New Virtual Device", systemImage: "plus") }
+                    .disabled(engine.driverStatus != .ready)
+            }
+            driverCard
+            if let problem = engine.problems["note.virtual"] { Banner(text: problem, symbol: "exclamationmark.triangle.fill") }
+            if live.isEmpty && pending.isEmpty {
+                Text(engine.driverStatus == .ready
+                     ? "Make a virtual speaker for apps to play to, or a virtual microphone for apps to record from. Then connect them to anything in Routing."
+                     : "Virtual devices from other apps, such as BlackHole, show up here too.")
+                    .font(MX.detailFont).foregroundStyle(.secondary).padding(.vertical, 4)
+            } else {
+                VStack(spacing: 1) {
+                    ForEach(live) { device in
+                        DeviceRow(engine: engine, device: device, expanded: Binding(get: { expanded.contains(device.uid + "v") }, set: { on in
+                            if on { expanded.insert(device.uid + "v") } else { expanded.remove(device.uid + "v") } }), role: .both)
+                    }
+                    ForEach(pending) { spec in
+                        HStack(spacing: 10) {
+                            Image(systemName: spec.microphone ? "mic.fill" : "hifispeaker.fill").foregroundStyle(MX.purple).frame(width: 30)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(spec.name).font(.system(size: 13))
+                                Text("Waiting for the driver").font(MX.detailFont).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Delete", role: .destructive) { engine.removeVirtualDevice(spec.id) }.controlSize(.small)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                    }
+                }
+                .mixerGroup()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var driverCard: some View {
+        switch engine.driverStatus {
+        case .ready:
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(MX.signal)
+                Text("The Cutout audio driver is installed.").font(MX.detailFont).foregroundStyle(.secondary)
+                Spacer()
+                Button("Remove Driver…") { confirmRemoval = true }.controlSize(.small).disabled(engine.driverBusy)
+            }
+            .confirmationDialog("Remove the audio driver?", isPresented: $confirmRemoval) {
+                Button("Remove Driver", role: .destructive) { engine.removeDriver() }
+            } message: {
+                Text("Your virtual devices disappear and apps using them lose their sound until you install it again. Your other audio is cut for a second while the system restarts its audio service. Your list of virtual devices is kept.")
+            }
+        case .notInstalled, .notLoaded:
+            VStack(alignment: .leading, spacing: 8) {
+                Label(engine.driverStatus == .notLoaded ? "The driver is installed but the system hasn't loaded it yet." : "Virtual devices need Cutout's audio driver.", systemImage: "cube.transparent")
+                    .font(.system(size: 13, weight: .medium))
+                Text("It is a small file that goes in the Mac's audio plug-in folder (/Library/Audio/Plug-Ins/HAL) and needs your administrator password. Installing it restarts the Mac's audio service, so sound stops for a second or two. You can remove it from here at any time, and it makes no device until you create one.")
+                    .font(MX.detailFont).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button { engine.installDriver() } label: {
+                        if engine.driverBusy { ProgressView().controlSize(.small) } else { Text(engine.driverStatus == .notLoaded ? "Reinstall Driver…" : "Install Driver…") }
+                    }
+                    .buttonStyle(.borderedProminent).tint(MX.purple).disabled(engine.driverBusy)
+                    if engine.driverStatus == .notLoaded {
+                        Button("Remove Driver…") { confirmRemoval = true }.disabled(engine.driverBusy)
+                    }
+                }
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(MX.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .confirmationDialog("Remove the audio driver?", isPresented: $confirmRemoval) {
+                Button("Remove Driver", role: .destructive) { engine.removeDriver() }
+            }
+        case .missingFromAddon:
+            Banner(text: "This copy of the add-on has no driver in it. Install the add-on again from Settings.", symbol: "exclamationmark.triangle.fill")
         }
     }
 
@@ -215,6 +302,12 @@ struct DeviceRow: View {
                 }
             }
             .font(MX.detailFont)
+            if let spec = engine.virtualDevices.first(where: { $0.id == device.uid }) {
+                VirtualNameField(engine: engine, spec: spec)
+                Text("Made by Cutout. Sound sent to this device comes back out of its input, so connect it to anything in Routing, or choose it in an app.")
+                    .font(MX.detailFont).foregroundStyle(.secondary)
+                Button("Delete This Device", role: .destructive) { engine.removeVirtualDevice(spec.id) }.controlSize(.small)
+            }
             if let spec = engine.aggregates.first(where: { $0.id == device.uid }) {
                 Text("Made by Cutout: \(spec.stacked ? "multi-output" : "aggregate") of \(spec.members.map { engine.device(uid: $0).map(engine.displayName) ?? "a missing device" }.joined(separator: ", ")). The clock comes from \(engine.device(uid: spec.main).map(engine.displayName) ?? "its first device").")
                     .font(MX.detailFont).foregroundStyle(.secondary)
@@ -370,5 +463,73 @@ struct CombinedDeviceSheet: View {
         if Set(members.map { Int($0.sampleRate) }).count > 1 { list.append("The devices run at different rates. The clock device sets the rate for all.") }
         if members.contains(where: { $0.transport == .bluetooth }) && members.count > 1 { list.append("Bluetooth adds delay, so it will lag behind the others.") }
         return list
+    }
+}
+
+
+struct VirtualNameField: View {
+    @ObservedObject var engine: AudioEngine
+    let spec: VirtualSpec
+    @State private var text = ""
+    var body: some View {
+        HStack {
+            Text("Name").font(MX.detailFont).foregroundStyle(.secondary)
+            TextField("Name", text: $text).textFieldStyle(.roundedBorder).frame(maxWidth: 240).controlSize(.small)
+                .onSubmit { engine.renameVirtualDevice(spec.id, to: text) }
+        }
+        .onAppear { text = spec.name }
+    }
+}
+
+struct VirtualDeviceSheet: View {
+    @ObservedObject var engine: AudioEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var microphone = false
+    @State private var name = ""
+
+    private var suggestion: String {
+        let base = microphone ? "Virtual Microphone" : "Virtual Speaker"
+        let taken = Set(engine.devices.map(\.name) + engine.virtualDevices.map(\.name))
+        var n = 1
+        while taken.contains("\(base) \(n)") { n += 1 }
+        return "\(base) \(n)"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("New Virtual Device").font(.system(size: 17, weight: .semibold))
+            HStack(spacing: 10) {
+                kind(false, "hifispeaker.fill", "Speaker", "Apps play to it. Cutout takes the sound from it and sends it where you choose.")
+                kind(true, "mic.fill", "Microphone", "Cutout sends sound into it, and other apps record from it.")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Name").font(MX.detailFont).foregroundStyle(.secondary)
+                TextField(suggestion, text: $name).textFieldStyle(.roundedBorder)
+            }
+            Text("Both ends always work: whatever goes in comes out of the same device's input.").font(MX.detailFont).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Create") {
+                    if engine.createVirtualDevice(name: name.isEmpty ? suggestion : name, microphone: microphone) { dismiss() }
+                }
+                .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(MX.purple)
+            }
+        }
+        .padding(22).frame(width: 440)
+    }
+
+    private func kind(_ isMic: Bool, _ symbol: String, _ title: String, _ detail: String) -> some View {
+        Button { microphone = isMic } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(MX.purple)
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(detail).font(MX.detailFont).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading).padding(12)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(microphone == isMic ? MX.purple.opacity(0.14) : Color.primary.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(microphone == isMic ? MX.purple : .clear, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
     }
 }

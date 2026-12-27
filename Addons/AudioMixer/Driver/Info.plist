@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>CutoutAudio</string>
+    <key>CFBundleIdentifier</key><string>com.swondi.cutout.audiodriver</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>CutoutAudio</string>
+    <key>CFBundlePackageType</key><string>BNDL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFPlugInFactories</key>
+    <dict>
+        <key>7C6B0A52-3F0E-4B7E-9B64-2D6C5A8E1F31</key><string>CutoutAudio_Create</string>
+    </dict>
+    <key>CFPlugInTypes</key>
+    <dict>
+        <key>443ABAB8-E7B3-491A-B985-BEB9187030DB</key>
+        <array><string>7C6B0A52-3F0E-4B7E-9B64-2D6C5A8E1F31</string></array>
+    </dict>
+</dict>
+</plist>
