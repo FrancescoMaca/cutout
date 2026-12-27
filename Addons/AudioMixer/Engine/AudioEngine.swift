@@ -278,7 +278,13 @@ final class AudioEngine: ObservableObject {
     }
 
     func device(uid: String) -> AudioDeviceInfo? { devices.first { $0.uid == uid } }
-    func displayName(_ device: AudioDeviceInfo) -> String { aliases[device.uid] ?? device.name }
+    func displayName(_ device: AudioDeviceInfo) -> String {
+        if let alias = aliases[device.uid] { return alias }
+        // Two devices with one name (two identical monitors) are told apart by number.
+        let same = devices.filter { !$0.isPrivate && $0.name == device.name }.map(\.uid).sorted()
+        if same.count > 1, let index = same.firstIndex(of: device.uid) { return "\(device.name) (\(index + 1))" }
+        return device.name
+    }
     func setAlias(_ alias: String?, for uid: String) {
         let trimmed = alias?.trimmingCharacters(in: .whitespaces)
         aliases[uid] = (trimmed?.isEmpty ?? true) ? nil : trimmed
@@ -293,12 +299,12 @@ final class AudioEngine: ObservableObject {
         if let bundle = Endpoint.value(endpoint, prefix: "app:") {
             return apps.first { $0.id == bundle }?.name ?? appName(bundle)
         }
-        if let uid = Endpoint.value(endpoint, prefix: "in:") { return aliases[uid] ?? device(uid: uid)?.name ?? "Input" }
+        if let uid = Endpoint.value(endpoint, prefix: "in:") { return device(uid: uid).map(displayName) ?? aliases[uid] ?? "Input" }
         if let id = Endpoint.value(endpoint, prefix: "clip:") { return config.clips.first { $0.id == id }?.name ?? "Clip" }
         if let id = Endpoint.value(endpoint, prefix: "bus:") { return config.buses.first { $0.id == id }?.name ?? "Bus" }
         if endpoint == Endpoint.defaultOutput { return "System Output" }
         if endpoint == Endpoint.rest { return "Everything Else" }
-        if let uid = Endpoint.value(endpoint, prefix: "dev:") { return aliases[uid] ?? device(uid: uid)?.name ?? "Device" }
+        if let uid = Endpoint.value(endpoint, prefix: "dev:") { return device(uid: uid).map(displayName) ?? aliases[uid] ?? "Device" }
         if let id = Endpoint.value(endpoint, prefix: "net:") { return network?.peerName(id) ?? "Network"  }
         return endpoint
     }

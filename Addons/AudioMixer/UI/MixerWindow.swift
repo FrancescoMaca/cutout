@@ -37,6 +37,7 @@ struct MixerRoot: View {
     @StateObject private var layout = MixerLayout()
     @AppStorage("audioMixerPage") private var pageName = MixerPage.mixer.rawValue
     private var page: MixerPage { MixerPage(rawValue: pageName) ?? .mixer }
+    @AppStorage("audioMixerDensity") private var density = "standard"
     @State private var showingShortcuts = false
     @State private var savingPreset = false
     @State private var presetName = ""
@@ -186,6 +187,10 @@ struct MixerRoot: View {
                 }.help("Stop recording").tint(MX.record)
             }
             if page == .mixer {
+                Menu {
+                    Picker("Density", selection: $density) { Text("Standard").tag("standard"); Text("Compact").tag("compact") }.pickerStyle(.inline)
+                } label: { Label("Density", systemImage: "rectangle.compress.vertical") }
+                    .help("Channel size")
                 Toggle(isOn: Binding(get: { layout.saved.hideInactive }, set: { layout.saved.hideInactive = $0 })) { Label("Hide Quiet Apps", systemImage: "eye.slash") }
                     .help("Show only the apps that are playing")
                 if !layout.saved.hidden.isEmpty {

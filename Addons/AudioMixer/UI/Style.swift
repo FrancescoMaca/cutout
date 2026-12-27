@@ -109,13 +109,13 @@ struct DeviceIcon: View {
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             IconBadge(symbol: DeviceSymbol.name(for: device, output: output),
-                      color: virtual ? MX.purple : (device == nil ? .gray : Color(nsColor: .systemGray)), size: size)
+                      color: virtual ? MX.purple.opacity(0.6) : (device == nil ? .gray : Color(nsColor: .systemGray)), size: size)
             if virtual {
                 Image(systemName: "cube.transparent.fill")
                     .font(.system(size: size * 0.32, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(2)
-                    .background(MX.purple, in: Circle())
+                    .background(MX.purple.opacity(0.8), in: Circle())
                     .overlay(Circle().stroke(.background, lineWidth: 1.5))
                     .offset(x: size * 0.15, y: size * 0.15)
             }
@@ -372,6 +372,7 @@ struct Fader: View {
 
     @State private var dragging = false
     @State private var justPressed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let inset: CGFloat = 9
 
     var body: some View {
@@ -395,7 +396,7 @@ struct Fader: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
             // The thumb glides when the value jumps (a click on the track, a reset, a typed number)
             // and follows the pointer exactly while it is being dragged.
-            .animation(dragging && !justPressed ? nil : .smooth(duration: 0.22), value: value)
+            .animation(reduceMotion || (dragging && !justPressed) ? nil : .smooth(duration: 0.22), value: value)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { drag in

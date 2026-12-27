@@ -20,16 +20,16 @@ struct ShortcutRecorder: View {
             Button {
                 listening ? stop() : start()
             } label: {
-                Text(listening ? "Press keys…" : (shortcut?.display ?? "Record Shortcut"))
+                Text(listening ? "Press keys…" : (shortcut?.display ?? "Not Assigned"))
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .frame(minWidth: 110)
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(listening ? MX.blue.opacity(0.2) : MX.fillStrong, in: RoundedRectangle(cornerRadius: 7))
                     .overlay(RoundedRectangle(cornerRadius: 7).stroke(listening ? MX.blue : .clear, lineWidth: 1.5))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).help(listening ? "Press the keys you want, or Escape to cancel" : "Click, then press the keys")
             if shortcut != nil && !listening {
-                Button { onChange(nil) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }.buttonStyle(.plain).help("Remove the shortcut")
+                Button { onChange(nil) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }.buttonStyle(.plain).help("Clear the shortcut")
             }
         }
         .onDisappear(perform: stop)
@@ -59,27 +59,40 @@ struct ShortcutsSheet: View {
     @ObservedObject var engine: AudioEngine
     @Environment(\.dismiss) private var dismiss
     @State private var refresh = 0
+    private let groups: [(String, [AudioAction])] = [
+        ("Mixer", [.muteAll, .undo, .redo]), ("Soundboard", [.stopClips]), ("Recording", [.toggleRecording, .saveReplay])
+    ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Shortcuts").font(.system(size: 17, weight: .semibold))
-            Text("These work anywhere on the Mac, even when Cutout is in the background. Sound pads have their own shortcut in the soundboard.")
+            Text("These are global: they work anywhere on the Mac. None are assigned until you choose them, so ⌘Z and ⇧⌘Z in other apps are never touched. Sound pads have their own shortcut in the soundboard.")
                 .font(MX.detailFont).foregroundStyle(.secondary)
-            VStack(spacing: 0) {
-                ForEach(AudioAction.allCases) { action in
-                    HStack {
-                        Text(action.title).font(MX.labelFont)
-                        Spacer()
-                        ShortcutRecorder(shortcut: engine.shortcut(for: action)) { engine.setShortcut($0, for: action); refresh += 1 }
+            ForEach(groups, id: \.0) { title, actions in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+                    VStack(spacing: 0) {
+                        ForEach(actions) { action in
+                            HStack {
+                                Text(action.title).font(MX.labelFont)
+                                Spacer()
+                                ShortcutRecorder(shortcut: engine.shortcut(for: action)) { engine.setShortcut($0, for: action); refresh += 1 }
+                            }
+                            .padding(.horizontal, 12).frame(height: 38)
+                            if action != actions.last { Divider().padding(.leading, 12) }
+                        }
                     }
-                    .padding(.horizontal, 12).frame(height: 40)
-                    if action != AudioAction.allCases.last { Divider().padding(.leading, 12) }
+                    .mixerGroup().id(refresh)
                 }
             }
-            .mixerGroup().id(refresh)
             ForEach(engine.shortcutProblems, id: \.self) { Banner(text: $0, symbol: "exclamationmark.triangle.fill") }
-            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent) }
+            HStack {
+                Button("Clear All") { AudioAction.allCases.forEach { engine.setShortcut(nil, for: $0) }; refresh += 1 }
+                    .controlSize(.small).disabled(AudioAction.allCases.allSatisfy { engine.shortcut(for: $0) == nil })
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+            }
         }
-        .padding(22).frame(width: 440)
+        .padding(22).frame(width: 460)
     }
 }

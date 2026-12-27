@@ -46,6 +46,7 @@ struct DevicesView: View {
             } else {
                 VStack(spacing: 1) {
                     ForEach(list) { device in
+                        if device.id != list.first?.id { Divider().padding(.leading, 60) }
                         DeviceRow(engine: engine, device: device, expanded: Binding(get: { expanded.contains(device.uid + title) }, set: { on in
                             if on { expanded.insert(device.uid + title) } else { expanded.remove(device.uid + title) } }),
                                   role: title == "Inputs" ? .input : (title == "Outputs" ? .output : .both))
@@ -63,7 +64,7 @@ struct DevicesView: View {
         let pending = engine.virtualDevices.filter { spec in !live.contains { $0.uid == spec.id } }
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("Virtual Devices", systemImage: "cube.transparent").font(MX.sectionFont).foregroundStyle(MX.purple)
+                HStack(spacing: 6) { Image(systemName: "cube.transparent").foregroundStyle(MX.purple); Text("Virtual Devices") }.font(MX.sectionFont)
                 Spacer()
                 Button { creatingVirtual = true } label: { Label("New Virtual Device", systemImage: "plus") }
                     .disabled(engine.driverStatus != .ready)
@@ -104,10 +105,16 @@ struct DevicesView: View {
         switch engine.driverStatus {
         case .ready:
             HStack(spacing: 8) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(MX.signal)
-                Text("The Cutout audio driver is installed.").font(MX.detailFont).foregroundStyle(.secondary)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary)
+                Text("Audio driver installed").font(MX.detailFont).foregroundStyle(.secondary)
                 Spacer()
-                Button("Uninstall Audio Driver…") { confirmRemoval = true }.controlSize(.small).disabled(engine.driverBusy)
+                Menu {
+                    Button("Reinstall Driver…") { engine.installDriver() }
+                    Divider()
+                    Button("Uninstall Audio Driver…", role: .destructive) { confirmRemoval = true }
+                } label: { Image(systemName: "ellipsis.circle").foregroundStyle(.secondary) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().disabled(engine.driverBusy)
+                    .help("Driver options")
             }
             .confirmationDialog("Uninstall the audio driver?", isPresented: $confirmRemoval) {
                 Button("Uninstall Driver", role: .destructive) { engine.removeDriver() }
@@ -118,8 +125,9 @@ struct DevicesView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label(engine.driverStatus == .notLoaded ? "The driver is installed but the system hasn't loaded it yet." : "Virtual devices need Cutout's audio driver.", systemImage: "cube.transparent")
                     .font(.system(size: 13, weight: .medium))
-                Text("It is a small file that goes in the Mac's audio plug-in folder (/Library/Audio/Plug-Ins/HAL) and needs your administrator password. Installing it restarts the Mac's audio service, so sound stops for a second or two. You can remove it from here at any time, and it makes no device until you create one.")
+                Text("Installing needs your administrator password and restarts the audio service for a second or two.")
                     .font(MX.detailFont).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .help("The driver is a small file in /Library/Audio/Plug-Ins/HAL. It makes no device until you create one, and you can uninstall it from here at any time.")
                 HStack {
                     Button { engine.installDriver() } label: {
                         if engine.driverBusy { ProgressView().controlSize(.small) } else { Text(engine.driverStatus == .notLoaded ? "Reinstall Driver…" : "Install Driver…") }
@@ -212,7 +220,10 @@ struct DeviceRow: View {
                     HStack(spacing: 6) {
                         Text(engine.displayName(device)).font(.system(size: 13, weight: .medium)).lineLimit(1)
                         if engine.aliases[device.uid] != nil { Image(systemName: "pencil.line").font(.system(size: 9)).foregroundStyle(.tertiary).help("Shown with a name you chose. The device is called \(device.name).") }
-                        if uses > 0 { StatusPill(text: "In use", color: MX.signal) }
+                        if uses > 0 {
+                            HStack(spacing: 4) { Circle().fill(.secondary).frame(width: 5, height: 5); Text("In use") }
+                                .font(.system(size: 10)).foregroundStyle(.secondary).help("\(uses) route\(uses == 1 ? "" : "s") send sound here")
+                        }
                     }
                     Text(subtitle).font(MX.detailFont).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -244,6 +255,7 @@ struct DeviceRow: View {
     }
 
     private var subtitle: String {
+        if device.inputChannels == 0 && device.outputChannels == 0 { return "\(device.transport.rawValue) · Unavailable, it has no channels right now" }
         var parts = [device.transport.rawValue]
         if showsOutput && showsInput { parts.append("\(device.inputChannels) in, \(device.outputChannels) out") }
         else { let n = showsOutput ? device.outputChannels : device.inputChannels; parts.append("\(n) channel\(n == 1 ? "" : "s")") }
@@ -269,7 +281,7 @@ struct DeviceRow: View {
             if showsOutput {
                 if device.hasHardwareVolume {
                     Slider(value: Binding(get: { Double(hardwareVolume) }, set: { v in hardwareVolume = Float(v); if let id = AudioDevices.device(uid: device.uid) { _ = AudioDevices.setHardwareVolume(id, Float(v)) } }), in: 0...1)
-                        .controlSize(.small).frame(width: 120)
+                        .controlSize(.small).frame(width: 120).help("Hardware volume: the device's own control")
                 } else {
                     let software = engine.config.device(device.uid).softwareVolume
                     if software {
@@ -495,9 +507,17 @@ struct VirtualDeviceSheet: View {
         return "\(base) \(n)"
     }
 
+    private var nameProblem: String? {
+        let chosen = (name.isEmpty ? suggestion : name).trimmingCharacters(in: .whitespaces)
+        if chosen.isEmpty { return "Give it a name." }
+        let taken = (engine.devices.map(\.name) + engine.virtualDevices.map(\.name)).map { $0.lowercased() }
+        return taken.contains(chosen.lowercased()) ? "A device called \"\(chosen)\" already exists." : nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("New Virtual Device").font(.system(size: 17, weight: .semibold))
+            Text("Choose how you intend to use it.").font(MX.detailFont).foregroundStyle(.secondary).padding(.top, -12)
             HStack(spacing: 10) {
                 kind(false, "hifispeaker.fill", "Speaker", "Apps play to it. Cutout takes the sound from it and sends it where you choose.")
                 kind(true, "mic.fill", "Microphone", "Cutout sends sound into it, and other apps record from it.")
@@ -506,14 +526,15 @@ struct VirtualDeviceSheet: View {
                 Text("Name").font(MX.detailFont).foregroundStyle(.secondary)
                 TextField(suggestion, text: $name).textFieldStyle(.roundedBorder)
             }
-            Text("Both ends always work: whatever goes in comes out of the same device's input.").font(MX.detailFont).foregroundStyle(.secondary)
+            if let problem = nameProblem { Label(problem, systemImage: "exclamationmark.triangle.fill").font(MX.detailFont).foregroundStyle(MX.warn) }
+            Text("This only picks the icon and a suggested name. Either way the device can be played to and recorded from: whatever goes in comes out of its input.").font(MX.detailFont).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Create") {
                     if engine.createVirtualDevice(name: name.isEmpty ? suggestion : name, microphone: microphone) { dismiss() }
                 }
-                .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(MX.purple)
+                .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(MX.blue).disabled(nameProblem != nil)
             }
         }
         .padding(22).frame(width: 440)

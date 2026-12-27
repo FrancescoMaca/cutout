@@ -240,11 +240,13 @@ struct ChannelStrip: View {
     var isMaster = false
 
     @State private var targeted = false
+    @AppStorage("audioMixerDensity") private var density = "standard"
+    private var compact: Bool { density == "compact" }
 
     private var s: ChannelSettings { engine.config.channel(endpoint) }
     private var isDevice: Bool { Endpoint.isDevice(endpoint) }
     private var selected: Bool { layout.selected == endpoint }
-    private var width: CGFloat { isMaster ? 118 : 96 }
+    private var width: CGFloat { isMaster ? 118 : (compact ? 80 : 96) }
 
     private var active: Bool {
         if let bundle = Endpoint.value(endpoint, prefix: "app:") { return engine.apps.first { $0.id == bundle }?.isPlaying ?? false }
@@ -281,14 +283,14 @@ struct ChannelStrip: View {
 
             VStack(spacing: 1) {
                 EditableNumber(value: Binding(get: { s.volume }, set: { engine.setVolume($0, for: endpoint) }), range: 0...1)
-                Text(gainText).font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
-                    .help("The gain this fader gives. The meter beside it shows the sound that is passing.")
+                if !compact { Text(gainText).font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                    .help("The gain this fader gives. The meter beside it shows the sound that is passing.") }
             }
 
             HStack(spacing: 4) {
                 IconToggle(symbol: s.mute ? "speaker.slash.fill" : "speaker.wave.2.fill", isOn: s.mute, tint: MX.record,
                            help: s.mute ? "Unmute" : "Mute") { engine.setMute(!s.mute, for: endpoint) }
-                if !isDevice {
+                if !isDevice && !compact {
                     LetterToggle(label: "S", isOn: s.solo, tint: MX.warn, help: s.solo ? "Stop soloing" : "Hear only this") { engine.setSolo(!s.solo, for: endpoint) }
                 }
                 IconToggle(symbol: "slider.horizontal.3", isOn: selected, tint: MX.blue,
@@ -297,7 +299,8 @@ struct ChannelStrip: View {
                 }
             }
 
-            if !isDevice { RouteChip(engine: engine, endpoint: endpoint) }
+            if compact && !isMaster { EmptyView() }
+            else if !isDevice { RouteChip(engine: engine, endpoint: endpoint) }
             else if isMaster { Text("System Output").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).frame(height: 22) }
             else { Color.clear.frame(height: 22) }
         }

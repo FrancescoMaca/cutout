@@ -154,13 +154,13 @@ struct RecordingsView: View {
                         }
                         Text("Recording \(engine.recordings.count == 1 ? engine.name(of: first.endpoint) : "\(engine.recordings.count) tracks")").font(MX.detailFont).foregroundStyle(MX.record)
                     } else {
-                        Text("00:00").font(.system(size: 32, weight: .light, design: .rounded).monospacedDigit()).foregroundStyle(.tertiary)
+                        Text("00:00").font(.system(size: 32, weight: .light, design: .rounded).monospacedDigit()).foregroundStyle(.secondary)
                         Text(tracks.isEmpty ? "Choose what to record" : "Ready").font(MX.detailFont).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
                 if let source = recording ? engine.recordings.first?.endpoint : tracks.first {
-                    LiveHistory(engine: engine, endpoint: source, active: recording).frame(width: 240, height: 56)
+                    LiveHistory(engine: engine, endpoint: source, active: recording).frame(maxWidth: 360, minHeight: 64, maxHeight: 64)
                 }
             }
 
@@ -191,14 +191,24 @@ struct RecordingsView: View {
                 if tracks.count > 1 && !recording { Text("Each source is saved as its own file, together in one folder.").font(MX.detailFont).foregroundStyle(.secondary) }
             }
 
-            HStack(spacing: 14) {
-                Picker("Record", selection: $afterEffects) { Text("After effects").tag(true); Text("Before effects").tag(false) }
-                    .pickerStyle(.segmented).fixedSize().disabled(recording)
-                Picker("Format", selection: $format) { ForEach(RecordingFormat.allCases) { Text($0.title).tag($0) } }.fixedSize().disabled(recording)
-                Spacer()
-                Button { chooseFolder() } label: { Label(AudioSettings.recordingsFolder.lastPathComponent, systemImage: "folder") }.controlSize(.small)
-                    .help("Where recordings are saved")
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+                GridRow {
+                    Text("Format").foregroundStyle(.secondary)
+                    Picker("Format", selection: $format) { ForEach(RecordingFormat.allCases) { Text($0.title).tag($0) } }.labelsHidden().fixedSize().disabled(recording)
+                }
+                GridRow {
+                    Text("Capture Point").foregroundStyle(.secondary)
+                    Picker("Capture Point", selection: $afterEffects) { Text("After Effects").tag(true); Text("Before Effects").tag(false) }
+                        .labelsHidden().fixedSize().disabled(recording)
+                        .help("Whether the recording includes the effects on the channel")
+                }
+                GridRow {
+                    Text("Save To").foregroundStyle(.secondary)
+                    Button { chooseFolder() } label: { Label(AudioSettings.recordingsFolder.lastPathComponent, systemImage: "folder") }.controlSize(.small)
+                        .help("Where recordings are saved")
+                }
             }
+            .font(MX.labelFont)
             if let problem = engine.problems["note.recording"] { Banner(text: problem, symbol: "exclamationmark.triangle.fill") }
         }
         .padding(16).mixerGroup()
@@ -281,7 +291,7 @@ struct FileRow: View {
             }
             Spacer(minLength: 8)
             ZStack {
-                WaveformBars(peaks: entry?.peaks ?? [], tint: MX.signal.opacity(0.7)).frame(width: 150, height: 28)
+                WaveformBars(peaks: entry?.peaks ?? [], tint: .secondary.opacity(0.55), played: playing ? MX.blue : nil, progress: library.progress).frame(width: 150, height: 28)
                 if playing {
                     GeometryReader { proxy in
                         Rectangle().fill(.white).frame(width: 2).offset(x: proxy.size.width * library.progress)
@@ -376,13 +386,14 @@ struct ReplayPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Replay Buffer", systemImage: "gobackward").font(MX.sectionFont)
+                Label("Replay Buffer", systemImage: enabled ? "eye.fill" : "gobackward").font(MX.sectionFont)
                 Spacer()
                 Toggle("", isOn: $enabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
                     .onChange(of: enabled) { engine.updateReplay() }
             }
-            Text("Keeps the last few minutes of sound in memory, so you can save something that already happened. Nothing is written to disk until you save.")
+            Text(enabled ? "Listening. Nothing is written to disk until you save." : "Off. Turn it on to be able to save what just happened.")
                 .font(MX.detailFont).foregroundStyle(.secondary)
+                .help("Keeps the last few minutes of sound in memory, so you can save something that already happened.")
             if enabled {
                 HStack(spacing: 14) {
                     Picker("Keep", selection: $seconds) {
@@ -398,7 +409,7 @@ struct ReplayPanel: View {
                     let held = engine.replay.values.first?.bufferedSeconds ?? 0
                     VStack(alignment: .leading, spacing: 4) {
                         ProgressView(value: min(held, Double(seconds)), total: Double(seconds)).tint(engine.replayIsRunning ? MX.signal : .gray)
-                        Text(engine.replayIsRunning ? String(format: "%.0f of %d seconds held", held, seconds) : "Waiting for the source to play")
+                        Text(engine.replayIsRunning ? String(format: "%.0f of %d seconds held · about %d MB of memory", held, seconds, max(Int(Double(seconds) * 0.38), 1)) : "Waiting for the source to play")
                             .font(MX.detailFont).foregroundStyle(.secondary)
                     }
                 }
