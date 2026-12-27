@@ -250,6 +250,7 @@ struct MatrixEditor: View {
     @State private var hoverColumn: String?
 
     private let cell: CGFloat = 40
+    private let colW: CGFloat = 84
 
     /// A bus is one object: the same name in a row and a column, lit together.
     private func related(_ endpoint: String) -> Bool { hoverRow == endpoint || hoverColumn == endpoint }
@@ -280,7 +281,7 @@ struct MatrixEditor: View {
             GridRow {
                 Text(from.dropFirst().uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
                     .frame(width: 220, alignment: .leading).padding(.top, 8)
-                ForEach(model.receivers, id: \.self) { _ in Color.clear.frame(width: cell, height: 1) }
+                ForEach(model.receivers, id: \.self) { _ in Color.clear.frame(width: colW, height: 1) }
             }
         } else {
             GridRow {
@@ -312,8 +313,9 @@ struct MatrixEditor: View {
             Text(engine.routingName(to, among: model.receivers)).font(.system(size: 10, weight: .medium)).lineLimit(2).multilineTextAlignment(.center).help(engine.name(of: to))
             if to == model.defaultOutput { StatusPill(text: "Default", color: MX.blue) }
         }
-        .frame(width: cell + 24, height: 70, alignment: .top)
-        .background(related(to) ? MX.blue.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 4)
+        .frame(width: colW, height: 70, alignment: .top)
+        .background(related(to) ? MX.fillStrong : .clear, in: RoundedRectangle(cornerRadius: 8))
         .onHover { hoverColumn = $0 ? to : nil }
         .contextMenu {
             if let id = Endpoint.value(to, prefix: "bus:") { Button("Delete Bus", role: .destructive) { engine.removeBus(id) } }
@@ -345,7 +347,7 @@ struct MatrixEditor: View {
                 Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             }
         }
-        .frame(width: cell + 24, height: cell)
+        .frame(width: colW, height: cell)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { handleCellActivation(engine: engine, from: from, to: to, message: $message); select(from, to) }
         .onTapGesture {

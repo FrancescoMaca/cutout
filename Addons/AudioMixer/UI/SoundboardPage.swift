@@ -86,9 +86,12 @@ struct SoundboardView: View {
                 Image(systemName: "list.bullet").tag(true).help("List")
             }.pickerStyle(.segmented).labelsHidden().frame(width: 72)
             if !asList {
-                Picker("", selection: $padSize) {
-                    Text("S").tag("small"); Text("M").tag("medium"); Text("L").tag("large")
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 84).help("Pad size")
+                Menu {
+                    Picker("Pad Size", selection: $padSize) {
+                        Text("Small").tag("small"); Text("Medium").tag("medium"); Text("Large").tag("large")
+                    }.pickerStyle(.inline)
+                } label: { Label("Size", systemImage: "square.resize") }
+                    .menuStyle(.button).fixedSize().help("Pad size")
             }
             Menu {
                 Picker("Playback", selection: $exclusive) {
@@ -149,7 +152,7 @@ struct PadView: View {
         Group { compact ? AnyView(row(entry)) : AnyView(card(entry)) }
             .background(playing ? tint.opacity(0.10) : (hovering ? MX.fillStrong : MX.fill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(selected ? MX.blue : (playing ? tint.opacity(0.7) : MX.hairline), lineWidth: selected ? 2 : 1))
+                .stroke(selected ? MX.blue : (playing ? tint.opacity(0.7) : MX.hairline), lineWidth: selected ? 1.5 : 1))
             .scaleEffect(pressed ? 0.985 : 1)
             .animation(.easeOut(duration: 0.1), value: pressed)
             .animation(.easeOut(duration: 0.15), value: playing)
@@ -186,8 +189,8 @@ struct PadView: View {
             }
             .font(.system(size: 10)).foregroundStyle(.secondary)
         }
-        .padding(12)
-        .frame(height: 170)
+        .padding(16)
+        .frame(height: 190)
     }
 
     private func row(_ entry: WaveformCache.Entry?) -> some View {

@@ -47,7 +47,11 @@ final class ClipPlayers {
     func resume(_ id: String) { pausedIDs.remove(id); for player in Array(players[id]?.values.map { $0 } ?? []) { player.resume() } }
     func seek(_ id: String, _ seconds: Double) { for player in Array(players[id]?.values.map { $0 } ?? []) { player.seek(seconds) } }
     /// Where in the file it is, in seconds, if it is loaded.
-    func position(_ id: String) -> Double? { players[id]?.values.first?.position }
+    func position(_ id: String) -> Double? {
+        // A clip sent to several outputs has a player for each; follow one that is actually sounding.
+        let all = Array(players[id]?.values.map { $0 } ?? [])
+        return (all.first { $0.isPlaying } ?? all.first)?.position
+    }
     func isPaused(_ id: String) -> Bool { pausedIDs.contains(id) }
 
     func stopAll() {
