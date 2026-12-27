@@ -738,6 +738,8 @@ final class IslandModel: ObservableObject {
 
     private var menuBarMonitors: [Any] = []
     private var isHoldingForMenuBar = false
+    private var wasInMenuBarStrip = false
+    private var risingIntoIsland = false
 
     /// Watches the pointer while the setting is on. The island is told nothing about a pointer
     /// that isn't over it, so this looks at where it is directly.
@@ -784,11 +786,21 @@ final class IslandModel: ObservableObject {
             return
         }
         let inZone = here.inStrip && here.distance <= Self.menuBarZoneHalfWidth
+        // Rising into the menu bar from below, anywhere the island could reach, is a visit to the
+        // island and its wings, not a pointer on its way along the bar. That only ends when the
+        // pointer leaves the bar again.
+        if let plain = menuBarPointer(margin: 0), plain.inStrip {
+            if !wasInMenuBarStrip { risingIntoIsland = plain.distance <= Self.menuBarZoneHalfWidth }
+            wasInMenuBarStrip = true
+        } else {
+            wasInMenuBarStrip = false
+            risingIntoIsland = false
+        }
         if isHoldingForMenuBar {
             // The island stays out of the way until the pointer is done with the whole stretch
             // it could have covered, including the part over the notch itself.
             if !inZone { endMenuBarHold() }
-        } else if inZone, here.distance > max(idleWidth, restingWidth) / 2 + 8 {
+        } else if inZone, !risingIntoIsland, here.distance > max(idleWidth, restingWidth) / 2 + 8 {
             // Only the menu bar beside the island counts: coming up onto the island's own wings from below is a visit to it.
             beginMenuBarHold()
         }
