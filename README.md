@@ -1,6 +1,10 @@
 # Cutout
 
-A notch app for macOS. It borrows Notchly's look and hover motion and adds a tabbed panel with more tools in it.
+A free, open source notch app for macOS. The island around the notch shows what's playing, calls, timers and notifications, and opens into pages for music with lyrics, a file shelf, clipboard history, a system monitor and more.
+
+Features beyond the basics are add-ons, so you only keep the ones you use: install or remove them under Settings > Add-ons. Spotlight and Gestures, which replace parts of macOS itself, are grouped there as System add-ons.
+
+Cutout needs macOS 14.6 or newer. Download the DMG from the [releases page](https://github.com/FrancescoMaca/cutout/releases), drag Cutout to Applications and open it. To build it yourself, see [Build](#build).
 
 ## Screenshots
 
@@ -306,7 +310,9 @@ Open `Cutout.xcodeproj` and press Run, or from Terminal:
 ./build.sh run
 ```
 
-To make an installer, run `sh dmg.sh`. It builds the app and puts `Cutout.dmg` on your Desktop: a window with Cutout and an Applications shortcut to drag it onto. The first time, macOS asks whether Terminal may control Finder, which is how the window is laid out. With a paid Apple Developer account you can sign and notarize it so it opens on any Mac without a warning: set `DEVELOPER_ID` and `NOTARY_PROFILE` first (the top of `dmg.sh` has the steps). The icon and the disk image background are drawn by `Config/icon/make_icon.py` and live beside it.\n\nTo send a quick copy instead, run `./build.sh share`, which puts `Cutout.zip` on your Desktop. The app isn't notarized by Apple, so on their Mac it's blocked the first time: after trying to open it, they go to System Settings > Privacy & Security and click Open Anyway. They need macOS 14.6 or newer. The fan helper is only built for the kind of Mac you build on. Your vault, settings and clipboard history aren't part of the app.
+To make an installer, run `sh dmg.sh`. It builds the app and puts `Cutout.dmg` on your Desktop: a window with Cutout and an Applications shortcut to drag it onto. The first time, macOS asks whether Terminal may control Finder, which is how the window is laid out. With a paid Apple Developer account you can sign and notarize it so it opens on any Mac without a warning: set `DEVELOPER_ID` and `NOTARY_PROFILE` first (the top of `dmg.sh` has the steps). The icon and the disk image background are drawn by `Config/icon/make_icon.py` and live beside it.
+
+To send a quick copy instead, run `./build.sh share`, which puts `Cutout.zip` on your Desktop. The app isn't notarized by Apple, so on their Mac it's blocked the first time: after trying to open it, they go to System Settings > Privacy & Security and click Open Anyway. They need macOS 14.6 or newer. The fan helper is only built for the kind of Mac you build on. Your vault, settings and clipboard history aren't part of the app.
 
 `build.sh` first runs the password vault's tests (`Tests/VaultTests`) and stops if any fails. They check the encryption against published and independently generated results, and run the security key steps against a pretend key. They don't touch your real key or vault. An Xcode Run uses a Debug build, where unlocking is much slower.
 
@@ -367,34 +373,5 @@ Volume and brightness animations react to the media keys. If they don't show up,
 - Calendar events are read on your Mac to show them on Home or the closed island, and aren't stored or sent anywhere.
 - Weather sends your chosen city's coordinates to Open-Meteo, and city search sends what you type. Cutout doesn't ask for your location.
 - Agent hooks are only installed when you click Install. They edit that tool's config file and add a script under `~/Library/Application Support/Cutout/bin`. Use "View config" to see the entries first.
-
-## Limitations
-
-- Keeping the island still, now playing, brightness, Focus and accessory battery levels depend on private or undocumented macOS interfaces. A macOS update can break them, and apps using them can't go on the Mac App Store.
-- Some Bluetooth LE devices don't appear in the paired device list, and many don't report a battery level.
-- LRCLIB's lyrics are contributed by its community, and its API docs don't state licensing terms for them. If you sell or commercially distribute Cutout, check that you have the right to show them.
-- Open-Meteo's free API is meant for non-commercial use. If you sell or commercially distribute Cutout, check their terms and get an API key.
-- Hiding banners relies on undocumented Notification Center behavior. If a banner or Notification Center ever goes missing, turn off "Hide the macOS banner" and run `killall NotificationCenter`.
-- The bars react to all system audio, so other sounds show up in them too.
-- Timers don't survive quitting Cutout.
-- There's no app icon yet.
-
-## Left out from Notchly
-
-Auto updates (Sparkle), the lock screen player, and hiding in every full screen app. Cutout only hides for [full-screen video](#full-screen-video). The Codex and Cursor logos are replaced with system symbols.
-
-## Project layout
-
-```
-Cutout/
-  App/        launch, window, menu bar
-  Island/     state controller, layout, shape, panel views
-  Features/   one folder per new tool
-  Managers/   music, battery, brightness, Focus, network, agent hooks
-  Settings/   the settings window: shared Components, one file per page in Pages
-  Views/
-Tests/        the password vault's tests, run by build.sh
-Addons/       the add-ons (Spotlight, Fans), each built by addons.sh; Fans carries the helper that runs as root
-```
 
 Credits and licenses are in `NOTICE.md`.
