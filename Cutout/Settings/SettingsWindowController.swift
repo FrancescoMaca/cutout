@@ -8,6 +8,17 @@ private final class PlainSplitView: NSSplitView {
     override var dividerThickness: CGFloat { 0 }
 }
 
+/// A flat tint that follows light and dark appearance.
+private final class TintView: NSView {
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.42).cgColor
+        }
+    }
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
+}
+
 @MainActor
 final class SettingsWindowController: NSObject {
     private static let windowSize = NSSize(width: 800, height: 600)
@@ -132,8 +143,21 @@ final class SettingsWindowController: NSObject {
             window.toolbar = toolbar
             window.toolbarStyle = .unified
         }
-        // The system's own window color, which is neutral, in place of a see-through one.
-        window.backgroundColor = .windowBackgroundColor
+        // One translucent material under the whole window, sidebar and pages alike, with a
+        // light tint over it so that labels keep their contrast.
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        let content = split.view
+        let blur = NSVisualEffectView(frame: content.bounds)
+        blur.material = .underWindowBackground
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        blur.autoresizingMask = [.width, .height]
+        let tint = TintView(frame: content.bounds)
+        tint.wantsLayer = true
+        tint.autoresizingMask = [.width, .height]
+        content.addSubview(blur, positioned: .below, relativeTo: nil)
+        content.addSubview(tint, positioned: .above, relativeTo: blur)
         window.isReleasedWhenClosed = false
         window.contentMinSize = Self.minimumSize
         window.setContentSize(Self.windowSize)

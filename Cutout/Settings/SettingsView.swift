@@ -54,7 +54,6 @@ struct SettingsView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: navigation.destination)
         .environment(\.settingsFocus, navigation.focus)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     @ViewBuilder
