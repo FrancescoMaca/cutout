@@ -6,6 +6,8 @@ struct FeaturesSettingsPage: View {
 
     var body: some View {
         SettingsPage(SettingsCategory.features.title) {
+            shelfPreview
+
             SettingsSection("Shelf") {
                 SettingsPicker(.shelfRows, selection: $settings.shelfRows) {
                     Text("1 Row").tag(1)
@@ -17,22 +19,28 @@ struct FeaturesSettingsPage: View {
 
             SettingsSection("Screenshots") {
                 SettingsToggle(.screenshotDetection, isOn: $settings.enableScreenshots)
-                SettingsRow(.screenshotFolder) {
+                SettingsRow(SettingID.screenshotFolder.title, detail: folderHelp, anchor: .screenshotFolder) {
                     folderMenu
                 }
                 .disabled(!settings.enableScreenshots)
+            } footer: {
+                SettingsFooter("When you take a screenshot, the island offers it for dragging. Cutout never moves, renames or deletes your screenshots.")
+            }
+
+            SettingsSection("Clipboard Screenshots") {
                 SettingsToggle(.clipboardScreenshots, isOn: $settings.saveClipboardScreenshots)
                     .disabled(!settings.enableScreenshots)
-                SettingsPicker(.clipboardScreenshotLifetime, selection: $settings.clipboardScreenshotMinutes) {
-                    Text("5 Minutes").tag(5)
-                    Text("15 Minutes").tag(15)
-                    Text("30 Minutes").tag(30)
-                    Text("1 Hour").tag(60)
-                    Text("Indefinitely").tag(0)
+                if settings.enableScreenshots && settings.saveClipboardScreenshots {
+                    SettingsPicker(.clipboardScreenshotLifetime, selection: $settings.clipboardScreenshotMinutes) {
+                        Text("5 Minutes").tag(5)
+                        Text("15 Minutes").tag(15)
+                        Text("30 Minutes").tag(30)
+                        Text("1 Hour").tag(60)
+                        Text("Indefinitely").tag(0)
+                    }
                 }
-                .disabled(!settings.enableScreenshots || !settings.saveClipboardScreenshots)
             } footer: {
-                SettingsFooter("A screenshot copied with Control-Command-Shift-4 is also saved to a folder of Cutout's own, and deleted from it after this time. The copy on the clipboard stays as it is.")
+                SettingsFooter("A screenshot copied with Control-Command-Shift-4 is also saved to a folder of Cutout's own\(settings.saveClipboardScreenshots ? ", and deleted from it after this time" : ""). The copy on the clipboard stays as it is. These are the only files Cutout ever deletes.")
             }
 
             SettingsSection("Island Tabs") {
@@ -44,7 +52,34 @@ struct FeaturesSettingsPage: View {
                                isOn: $settings.enableBluetooth)
                 SettingsToggle(.tabActions, symbol: IslandTab.actions.symbolName,
                                isOn: $settings.enableQuickActions)
+            } footer: {
+                SettingsFooter("The pages you can swipe between in the open island.")
             }
+        }
+    }
+
+    /// The shelf under the island, with as many rows of files as are chosen.
+    private var shelfPreview: some View {
+        SettingsPreviewStage(height: 60 + CGFloat(settings.shelfRows) * 44, label: "Preview of the shelf") {
+            MockIsland(width: 300, height: 26 + CGFloat(settings.shelfRows) * 44, radius: 18) {
+                VStack(spacing: 8) {
+                    Spacer().frame(height: 8)
+                    ForEach(0..<settings.shelfRows, id: \.self) { row in
+                        HStack(spacing: 8) {
+                            ForEach(0..<4, id: \.self) { column in
+                                VStack(spacing: 2) {
+                                    Image(systemName: ["doc.fill", "photo.fill", "folder.fill", "doc.text.fill"][(row + column) % 4])
+                                        .foregroundStyle(.white.opacity(0.85))
+                                    Capsule().fill(.white.opacity(0.4)).frame(width: 26, height: 3)
+                                }
+                                .frame(width: 56, height: 36)
+                                .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+                            }
+                        }
+                    }
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: settings.shelfRows)
         }
     }
 
@@ -72,6 +107,11 @@ struct FeaturesSettingsPage: View {
             }
             Divider()
             Button("Choose Folder…", action: chooseFolder)
+            if !settings.screenshotFolderPath.isEmpty {
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: settings.screenshotFolderPath)])
+                }
+            }
         } label: {
             Label(folderName, systemImage: "folder")
                 .labelStyle(.titleAndIcon)

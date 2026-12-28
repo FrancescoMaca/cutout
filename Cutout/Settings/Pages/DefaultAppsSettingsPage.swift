@@ -4,6 +4,9 @@ struct DefaultAppsSettingsPage: View {
     @ObservedObject var settings: SettingsManager
 
     @State private var typed = ""
+    @State private var query = ""
+    @State private var adding = false
+    @State private var resetting: DefaultApps.Category?
     @State private var notice: String?
     @State private var busy = Set<String>()
     /// Bumped after a change, so each row asks macOS again what it uses now.
@@ -23,51 +26,72 @@ struct DefaultAppsSettingsPage: View {
         return all
     }
 
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// Whether a file type matches what's typed: by extension, or by the app it opens with.
+    private func matches(_ ext: String) -> Bool {
+        guard searching else { return true }
+        let word = query.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).lowercased()
+        if ext.contains(word) { return true }
+        let rule = settings.defaultAppRules.first { $0.ext == ext }
+        let app = rule?.appName ?? DefaultApps.current(for: ext).map(DefaultApps.name(of:)) ?? ""
+        return app.lowercased().contains(word)
+    }
+
     var body: some View {
         SettingsPage(SettingsCategory.defaultApps.title) {
-            ForEach(categories) { category in
+            HStack(spacing: 10) {
+                SettingsSearchField(prompt: "Search File Types or Apps", text: $query)
+                Button { adding = true } label: { Label("Add File Type…", systemImage: "plus") }
+            }
+
+            let shown = categories.filter { category in category.extensions.contains(where: matches) }
+            ForEach(shown) { category in
                 SettingsSection {
                     header(category)
-                    if expanded.contains(category.id) {
-                        ForEach(category.extensions, id: \.self) { ext in
+                    if expanded.contains(category.id) || searching {
+                        ForEach(category.extensions.filter(matches), id: \.self) { ext in
                             row(for: ext, removable: category.name == "Added by You")
                         }
                     }
                 }
             }
-
-            SettingsSection {
-                SettingsRow("Add a File Type", detail: "An extension, like toml or tsx.") {
-                    HStack(spacing: 6) {
-                        TextField("extension", text: $typed)
-                            .labelsHidden()
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                            .frame(width: 130)
-                            .onSubmit(add)
-                        Button("Add", action: add)
-                            .controlSize(.small)
-                            .disabled(DefaultApps.extensions(from: typed).isEmpty)
-                    }
+            if shown.isEmpty {
+                SettingsSection {
+                    SettingsRow("No Matches", detail: "No file type or app is called “\(query)”.") { EmptyView() }
                 }
-                if let notice {
-                    SettingsRowContainer {
-                        Text(notice)
-                            .font(SettingsMetrics.detailFont)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            } footer: {
-                SettingsFooter("Default means macOS decides, and the app it picks is shown beside it. A choice here applies to the whole Mac, like Get Info > Open with > Change All in Finder, and macOS may ask you to confirm. Cutout puts your choices back at launch if an app update takes them over.")
             }
+
+            if let notice {
+                SettingsSection { SettingsNoticeRow(message: notice) }
+            }
+
+            SettingsFooter("Default means macOS decides, and the app it picks is shown beside it. A choice here applies to the whole Mac, and macOS may ask you to confirm.")
+            SettingsAboutLink("How this works", points: [
+                "A choice works like Get Info > Open with > Change All in Finder.",
+                "Cutout puts your choices back at launch if an app update takes them over.",
+                "Choosing Default hands the decision back to macOS."
+            ])
+        }
+        .sheet(isPresented: $adding) { AddFileTypeSheet(settings: settings) }
+        .confirmationDialog("Reset \(resetting?.name ?? "")?", isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Reset to macOS Defaults", role: .destructive) {
+                if let category = resetting {
+                    for ext in category.extensions { reset(settings.defaultAppRules.first { $0.ext == ext }, ext: ext) }
+                }
+                resetting = nil
+            }
+        } message: {
+            Text("Every file type in this group goes back to the app macOS picks on its own.")
         }
     }
 
     private func header(_ category: DefaultApps.Category) -> some View {
         let open = expanded.contains(category.id)
         let changed = category.extensions.filter { ext in settings.defaultAppRules.contains { $0.ext == ext } }.count
-        return Button {
+        return HStack(spacing: 0) {
+            Button {
             withAnimation(.easeInOut(duration: 0.18)) {
                 if open { expanded.remove(category.id) } else { expanded.insert(category.id) }
             }
@@ -80,20 +104,30 @@ struct DefaultAppsSettingsPage: View {
                 Text(category.name)
                     .font(SettingsMetrics.labelFont)
                 Spacer()
-                Text(changed > 0 ? "\(changed) changed" : "\(category.extensions.count) types")
+                Text(changed > 0 ? "\(changed) of \(category.extensions.count) changed" : "\(category.extensions.count) types")
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(changed > 0 ? Color.accentColor : .secondary)
+                    .foregroundStyle(.secondary)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(open ? 90 : 0))
             }
-            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .padding(.leading, SettingsMetrics.rowPadding)
             .frame(height: 38)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isButton)
+            Menu {
+                Button("Reset to macOS Defaults…", role: .destructive) { resetting = category }
+                    .disabled(changed == 0)
+            } label: {
+                Image(systemName: "ellipsis.circle").foregroundStyle(.secondary)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .accessibilityLabel("More options for \(category.name)")
+        }
     }
 
     private func row(for ext: String, removable: Bool) -> some View {
@@ -175,13 +209,6 @@ struct DefaultAppsSettingsPage: View {
         .disabled(busy.contains(ext) || !known)
     }
 
-    private func add() {
-        for ext in DefaultApps.extensions(from: typed) where !settings.defaultAppListed.contains(ext) {
-            settings.defaultAppListed.append(ext)
-        }
-        typed = ""
-    }
-
     private func choose(_ app: URL, for ext: String) {
         busy.insert(ext)
         notice = nil
@@ -204,5 +231,58 @@ struct DefaultAppsSettingsPage: View {
             busy.remove(ext)
             refresh += 1
         }
+    }
+}
+
+
+/// Adds file types to the list, with the problems with what was typed said plainly.
+private struct AddFileTypeSheet: View {
+    @ObservedObject var settings: SettingsManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var typed = ""
+
+    private var parsed: [String] { DefaultApps.extensions(from: typed) }
+    private var new: [String] { parsed.filter { !settings.defaultAppListed.contains($0) && !DefaultApps.categorized.contains($0) } }
+
+    private var problem: String? {
+        guard !typed.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        if parsed.isEmpty { return "Type the extension, like toml or tsx." }
+        if let bad = parsed.first(where: { $0.rangeOfCharacter(from: CharacterSet.alphanumerics.inverted) != nil }) {
+            return "“.\(bad)” has characters an extension can't have."
+        }
+        if new.isEmpty { return "That is already on the list." }
+        if let unknown = new.first(where: { DefaultApps.type(for: $0) == nil }) {
+            return "macOS doesn't know “.\(unknown)”, so its app can't be changed."
+        }
+        return nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Add File Types").font(.system(size: 17, weight: .semibold))
+            Text("Type one or more extensions, separated by spaces or commas.")
+                .font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
+            TextField("toml, tsx", text: $typed)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .onSubmit(add)
+            Text(problem ?? (new.isEmpty ? " " : "Adds " + new.map { ".\($0)" }.joined(separator: " ")))
+                .font(SettingsMetrics.detailFont)
+                .foregroundStyle(problem == nil ? Color.secondary : Color.red)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Add", action: add).keyboardShortcut(.defaultAction)
+                    .disabled(new.isEmpty || problem != nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
+    }
+
+    private func add() {
+        guard problem == nil, !new.isEmpty else { return }
+        settings.defaultAppListed.append(contentsOf: new)
+        dismiss()
     }
 }

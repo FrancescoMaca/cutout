@@ -12,6 +12,7 @@ struct DiscordSettingsSection: View {
 
     @State var clientID = ""
     @State var clientSecret = ""
+    @State private var showSteps = false
 
     private static let steps = [
         "Open the Discord Developer Portal, signed in with the same account as your Discord app, and choose New Application. Any name works, such as Cutout.",
@@ -30,11 +31,12 @@ struct DiscordSettingsSection: View {
 
     var body: some View {
         SettingsSection("Discord") {
-            SettingsRow(.discordControls) {
-                if discord.isSetUp {
-                    Button("Remove") { discord.remove() }
-                        .controlSize(.small)
-                        .help("Disconnect and delete the Discord keys from this Mac")
+            SettingsRow(SettingID.discordControls.title, detail: "Mute, deafen and leave a voice channel from the island.",
+                        anchor: .discordControls) {
+                HStack(spacing: 10) {
+                    statusLabel
+                    AppIconView(bundleIDs: ["com.hnc.Discord"], fallback: "bubble.left.and.bubble.right.fill",
+                                color: Color(red: 0.35, green: 0.40, blue: 0.95), size: 28)
                 }
             }
 
@@ -54,31 +56,36 @@ struct DiscordSettingsSection: View {
                 SettingsAboutLink("About Discord Controls", points: Self.facts)
             }
         }
+        .confirmationDialog("Disconnect Discord?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+            Button("Disconnect and Delete Keys", role: .destructive) { discord.remove() }
+        } message: {
+            Text("This deletes the Client ID, Client Secret and sign-in from this Mac. You can set it up again later.")
+        }
     }
 
     @ViewBuilder
     private var entry: some View {
-        ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
-            SettingsRowContainer {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(index + 1).")
-                        .monospacedDigit()
-                    Text(step)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+        SettingsRowContainer {
+            DisclosureGroup("How to set it up", isExpanded: $showSteps) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("\(index + 1).").monospacedDigit()
+                            Text(step).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                    }
+                    Button("Open the Developer Portal") {
+                        if let url = URL(string: "https://discord.com/developers/applications") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.link)
                 }
                 .font(SettingsMetrics.detailFont)
                 .foregroundStyle(.secondary)
+                .padding(.top, 6)
             }
-        }
-
-        SettingsRow("Developer Portal") {
-            Button("Open") {
-                if let url = URL(string: "https://discord.com/developers/applications") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-            .controlSize(.small)
+            .font(SettingsMetrics.labelFont)
         }
 
         SettingsRow("Client ID") {
@@ -105,6 +112,21 @@ struct DiscordSettingsSection: View {
         }
     }
 
+    @State private var confirmingRemoval = false
+
+    @ViewBuilder
+    private var statusLabel: some View {
+        switch discord.status {
+        case .connected: SettingsStatusLabel(kind: .good, text: "Connected")
+        case .connecting: SettingsStatusLabel(kind: .working, text: "Connecting")
+        case .approving: SettingsStatusLabel(kind: .working, text: "Waiting for approval")
+        case .waitingForDiscord: SettingsStatusLabel(kind: .warning, text: "Discord isn't open")
+        case .needsApproval: SettingsStatusLabel(kind: .warning, text: "Needs approval")
+        case .failed: SettingsStatusLabel(kind: .failure, text: "Failed")
+        case .off, .notSetUp: SettingsStatusLabel(kind: .idle, text: "Not set up")
+        }
+    }
+
     private func connect() {
         guard !clientID.isEmpty, !clientSecret.isEmpty else { return }
         discord.setUp(clientID: clientID, clientSecret: clientSecret)
@@ -120,16 +142,19 @@ struct DiscordSettingsSection: View {
         switch discord.status {
         case .connected(let name):
             SettingsRow("Connected as \(name)",
-                        detail: "Join a voice channel first.",
+                        detail: "Join a voice channel to use the controls.",
                         symbol: "checkmark.circle.fill") {
-                EmptyView()
+                HStack(spacing: 8) {
+                    Button("Reconnect") { discord.reconnect() }
+                    Button("Disconnect…", role: .destructive) { confirmingRemoval = true }
+                }
             }
         case .connecting:
             progress("Connecting to Discord…")
         case .approving:
             progress("Approve Cutout in the window Discord is showing.")
         case .waitingForDiscord:
-            progress("Waiting for the Discord app.")
+            progress("Waiting for the Discord app. Open it to continue.")
         case .needsApproval:
             SettingsPermissionRow(name: "Approval", status: .notGranted,
                                   message: "Have Discord open, then choose Connect.",

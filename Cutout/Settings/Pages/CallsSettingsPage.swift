@@ -20,30 +20,53 @@ struct CallsSettingsPage: View {
 
     var body: some View {
         SettingsPage(SettingsCategory.calls.title) {
-            SettingsSection {
-                SettingsToggle(.showCalls, isOn: $settings.showCalls)
+            SettingsPreviewStage(height: 110, label: "Preview of a call in the island") {
+                MockIsland(width: 250, height: 32, radius: 16) {
+                    HStack {
+                        Image(systemName: "phone.fill").font(.system(size: 11)).foregroundStyle(.green)
+                        Text("Alex Rivera").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                        Spacer()
+                        Text("04:21").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(.green)
+                    }.padding(.horizontal, 14)
+                }
+                .opacity(settings.showCalls ? 1 : 0.3)
+                .padding(.top, 10)
+            }
 
+            SettingsSection("Active Calls") {
+                SettingsToggle(.showCalls, isOn: $settings.showCalls)
+            } footer: {
+                VStack(alignment: .leading, spacing: 5) {
+                    SettingsFooter("Detected from which app is using the microphone. Nothing is recorded or listened to.")
+                    SettingsAboutLink("How call detection works", points: Self.facts)
+                }
+            }
+
+            SettingsSection("Caller Information") {
                 SettingsToggle(.faceTimeContact, isOn: $settings.showCallerPhoto)
                     .disabled(!settings.showCalls)
                 if settings.showCalls && settings.showCallerPhoto {
                     faceTimeAccess
                 }
+            } footer: {
+                SettingsFooter("Reads the name on the FaceTime call panel and looks it up in your Contacts. Nothing is saved or sent.")
+            }
 
+            SettingsSection("Browser Meetings") {
                 SettingsToggle(.browserDetection, isOn: $settings.nameBrowserCalls)
                     .disabled(!settings.showCalls)
                 // macOS only says no after Cutout has tried to read a browser's tabs.
-                if settings.showCalls && settings.nameBrowserCalls && calls.needsAutomation {
+                if settings.showCalls && settings.nameBrowserCalls {
                     SettingsPermissionRow(
-                        name: "Browser Access", status: .notGranted,
-                        message: "Allow your browser under Cutout in Automation, so its calls can be named.",
+                        name: "Browser Access", status: calls.needsAutomation ? .notGranted : .granted,
+                        message: calls.needsAutomation
+                            ? "Allow your browser under Cutout in Automation, so its calls can be named."
+                            : "macOS asks once for each browser the first time it's used for a call.",
                         action: { calls.openAutomationSettings() }
                     )
                 }
             } footer: {
-                VStack(alignment: .leading, spacing: 5) {
-                    SettingsFooter("Detected from microphone activity. Nothing is listened to.")
-                    SettingsAboutLink("About Call Detection", points: Self.facts)
-                }
+                SettingsFooter("While a browser is using the microphone, Cutout reads its tab titles to name the meeting. Firefox isn't supported.")
             }
 
             DiscordSettingsSection(discord: discord)
@@ -54,17 +77,16 @@ struct CallsSettingsPage: View {
 
     @ViewBuilder
     private var faceTimeAccess: some View {
-        if !permissions.hasAccessibility {
-            SettingsPermissionRow(
-                name: "Accessibility", status: .notGranted,
-                message: "Needed to read the FaceTime call panel. If Cutout is already listed and on, remove it and add it again.",
-                action: { PrivacyPane.accessibility.open() }
-            )
-        }
+        SettingsPermissionRow(
+            name: "Accessibility", status: permissions.hasAccessibility ? .granted : .notGranted,
+            message: permissions.hasAccessibility ? nil
+                : "Needed to read the FaceTime call panel. If Cutout is already listed and on, remove it and add it again.",
+            action: { PrivacyPane.accessibility.open() }
+        )
 
         switch permissions.contacts {
         case .authorized:
-            EmptyView()
+            SettingsPermissionRow(name: "Contacts", status: .granted)
         case .notDetermined:
             SettingsPermissionRow(
                 name: "Contacts", status: .notGranted,

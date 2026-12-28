@@ -27,8 +27,9 @@ struct WeatherSettingsPage: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 5) {
                     SettingsFooter(settings.enableWeather
-                        ? "Cutout uses the city you pick, not your Mac's location."
-                        : "Weather is turned off. Turn it on under Features to load forecasts.")
+                        ? (weather.place == nil ? "No city is chosen yet. Cutout never uses your Mac's location, only the city you pick."
+                                                : "Chosen by you. Cutout never uses your Mac's location.")
+                        : "Weather is turned off. Turn it on under Shelf & Screenshots > Island Tabs to load forecasts.")
                     credit
                 }
             }
@@ -86,8 +87,8 @@ private struct WeatherPreviewCard: View {
 
                     Image(systemName: condition.symbol)
                         .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 26))
-                        .frame(width: 36)
+                        .font(.system(size: 34))
+                        .frame(width: 44)
                         .shadow(color: .black.opacity(0.2), radius: 1)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
@@ -95,16 +96,16 @@ private struct WeatherPreviewCard: View {
                             .font(SettingsMetrics.sectionTitleFont)
                         Text(condition.label)
                             .font(SettingsMetrics.detailFont)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.78))
                     }
                     Spacer(minLength: 12)
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(degrees(current.temperature_2m))
-                            .font(.system(size: 24, weight: .light))
+                            .font(.system(size: 34, weight: .light))
                         if let range = todayRange(forecast) {
                             Text(range)
                                 .font(SettingsMetrics.detailFont)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.white.opacity(0.78))
                         }
                     }
                     .monospacedDigit()
@@ -112,14 +113,14 @@ private struct WeatherPreviewCard: View {
                     ProgressView()
                         .controlSize(.small)
                     Text("Loading weather…")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.78))
                     Spacer()
                 } else {
                     Image(systemName: "exclamationmark.icloud")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.78))
                         .accessibilityHidden(true)
                     Text(weather.errorMessage ?? "No forecast yet.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.78))
                         .lineLimit(2)
                     Spacer()
                     Button("Try Again") { weather.refresh(force: true) }
@@ -131,7 +132,10 @@ private struct WeatherPreviewCard: View {
             .padding(.vertical, 11)
             // The card lifts its first line out of sight, which this has none of.
             .padding(.top, 1)
-            .frame(minHeight: 60)
+            .frame(minHeight: 88)
+            .foregroundStyle(.white)
+            .background(LinearGradient(colors: [Color(red: 0.25, green: 0.50, blue: 0.85), Color(red: 0.38, green: 0.65, blue: 0.95)], startPoint: .top, endPoint: .bottom))
+            .environment(\.colorScheme, .dark)
             .accessibilityElement(children: .contain)
         }
     }

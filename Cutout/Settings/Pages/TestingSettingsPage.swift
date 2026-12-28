@@ -14,6 +14,14 @@ struct TestingSettingsPage: View {
 
     var body: some View {
         SettingsPage(SettingsCategory.testing.title) {
+            if testing.hasTestValues {
+                SettingsSection {
+                    SettingsNoticeRow(message: "Simulated values are showing in the island in place of real ones.")
+                    SettingsRow("Stop Simulating") {
+                        Button("Reset All") { testing.reset() }.mainSettingsButton()
+                    }
+                }
+            }
             general
             popups
             indicators
