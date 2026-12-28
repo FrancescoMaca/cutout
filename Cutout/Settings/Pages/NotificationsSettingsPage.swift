@@ -33,7 +33,6 @@ struct NotificationsSettingsPage: View {
                     }.padding(.horizontal, 16).padding(.top, 8)
                 }
                 .opacity(settings.mirrorNotifications ? 1 : 0.3)
-                .padding(.top, 8)
             }
 
             SettingsSection("Show in the Island") {

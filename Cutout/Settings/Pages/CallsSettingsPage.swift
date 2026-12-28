@@ -30,7 +30,6 @@ struct CallsSettingsPage: View {
                     }.padding(.horizontal, 14)
                 }
                 .opacity(settings.showCalls ? 1 : 0.3)
-                .padding(.top, 10)
             }
 
             SettingsSection("Active Calls") {

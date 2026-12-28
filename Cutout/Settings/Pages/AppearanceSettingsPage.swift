@@ -137,7 +137,8 @@ private struct AppearancePreview: View {
                 if state != .idle && settings.songGlowOnMusic {
                     LinearGradient(colors: [.clear, Color.pink.opacity(0.28)], startPoint: .top, endPoint: .bottom)
                 }
-                content
+                // The ears are part of the shape, so what it shows sits inside them.
+                content.padding(.horizontal, radius)
             }
             .frame(width: size.width + 2 * radius, height: size.height)
             .clipShape(shape)
