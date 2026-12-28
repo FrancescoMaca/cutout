@@ -9,35 +9,24 @@ struct IndicatorsSettingsPage: View {
 
     var body: some View {
         SettingsPage(SettingsCategory.animations.title) {
-            SettingsPreviewStage(height: 150, label: "Preview of the indicators") {
-                VStack(spacing: 10) {
-                    HStack(spacing: 10) {
-                        chip("Volume", on: settings.showSoundStatus) { level(symbol: "speaker.wave.2.fill", value: 0.62) }
-                        chip("Brightness", on: settings.showBrightnessStatus) { level(symbol: "sun.max.fill", value: 0.8) }
-                    }
-                    HStack(spacing: 10) {
-                        chip("Focus", on: settings.showFocusAnimations) { MockLabel("moon.fill", "Do Not Disturb", tint: .indigo) }
-                        chip("Network", on: settings.showNetworkStatus) { MockLabel("wifi", "Connected", tint: .green) }
-                    }
-                }
-                .padding(.top, 12)
+            SettingsPreviewStage(height: 112, label: "Preview of the indicators") {
+                CyclingIslandPreview(items: shown,
+                                     size: { size(of: $0) },
+                                     caption: { $0.title },
+                                     content: { indicator($0) })
+                    .padding(.top, 0)
             }
 
             SettingsSection("Volume & Brightness") {
                 SettingsToggle(.volume, isOn: $settings.showSoundStatus)
                 SettingsToggle(.brightness, isOn: $settings.showBrightnessStatus)
-                SettingsRowContainer(anchor: .displayStyle) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(SettingID.displayStyle.title).font(SettingsMetrics.labelFont)
-                        HStack(spacing: 12) {
-                            SettingsChoiceTile("Bar", isSelected: !settings.showStatusPercent) { settings.showStatusPercent = false } content: {
-                                level(symbol: "speaker.wave.2.fill", value: 0.62, percent: false)
-                            }
-                            SettingsChoiceTile("Percentage", isSelected: settings.showStatusPercent) { settings.showStatusPercent = true } content: {
-                                level(symbol: "speaker.wave.2.fill", value: 0.62, percent: true)
-                            }
-                        }
-                    }
+                SettingsRow(.displayStyle) {
+                    SettingsSegmentedControl(
+                        title: SettingID.displayStyle.title,
+                        options: [false, true],
+                        label: { $0 ? "Percentage" : "Bar" },
+                        selection: $settings.showStatusPercent
+                    )
                 }
                 .disabled(!levelsOn)
             }
@@ -77,22 +66,50 @@ struct IndicatorsSettingsPage: View {
         .checkingPermissions { permissions.refresh() }
     }
 
-    private func chip<Content: View>(_ name: String, on: Bool, @ViewBuilder content: () -> Content) -> some View {
-        MockIsland(width: 190, height: 30, radius: 15) {
-            content()
+    private enum Indicator: Hashable {
+        case volume, brightness, focus, network
+        var title: String {
+            switch self {
+            case .volume: return "Volume"
+            case .brightness: return "Brightness"
+            case .focus: return "Focus"
+            case .network: return "Network"
+            }
         }
-        .opacity(on ? 1 : 0.3)
-        .overlay(alignment: .bottom) {
-            if !on { Text("\(name) is off").font(.system(size: 9)).foregroundStyle(.white).offset(y: 14) }
-        }
-        .accessibilityLabel("\(name)\(on ? "" : ", off")")
     }
 
-    private func level(symbol: String, value: Double, percent: Bool? = nil) -> some View {
-        let showPercent = percent ?? settings.showStatusPercent
-        return HStack(spacing: 8) {
+    /// Only what is switched on, in the order the island would show them.
+    private var shown: [Indicator] {
+        var all: [Indicator] = []
+        if settings.showSoundStatus { all.append(.volume) }
+        if settings.showBrightnessStatus { all.append(.brightness) }
+        if settings.showFocusAnimations { all.append(.focus) }
+        if settings.showNetworkStatus { all.append(.network) }
+        return all
+    }
+
+    private func size(of indicator: Indicator) -> CGSize {
+        switch indicator {
+        case .volume, .brightness: return CGSize(width: settings.showStatusPercent ? 120 : 190, height: 32)
+        case .focus: return CGSize(width: 190, height: 32)
+        case .network: return CGSize(width: 170, height: 32)
+        }
+    }
+
+    @ViewBuilder
+    private func indicator(_ indicator: Indicator) -> some View {
+        switch indicator {
+        case .volume: level(symbol: "speaker.wave.2.fill", value: 0.62)
+        case .brightness: level(symbol: "sun.max.fill", value: 0.8)
+        case .focus: MockLabel("moon.fill", "Do Not Disturb", tint: .indigo)
+        case .network: MockLabel("wifi", "Connected", tint: .green)
+        }
+    }
+
+    private func level(symbol: String, value: Double) -> some View {
+        HStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-            if showPercent {
+            if settings.showStatusPercent {
                 Text("\(Int(value * 100))%").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
             } else {
                 Capsule().fill(.white.opacity(0.3)).frame(width: 90, height: 4)

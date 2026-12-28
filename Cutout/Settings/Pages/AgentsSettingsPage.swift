@@ -16,22 +16,18 @@ struct AgentsSettingsPage: View {
                 SettingsFooter("A hook is a small script plus a line in the tool's own config. Install shows exactly what will change first.")
             }
 
-            SettingsPreviewStage(height: 100, label: "Preview of agent alerts") {
-                HStack(spacing: 14) {
-                    MockIsland(width: 190, height: 34, radius: 17) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-                            Text("Needs approval").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-                        }
+            SettingsPreviewStage(height: 104, label: "Preview of agent alerts") {
+                CyclingIslandPreview(items: [true, false], interval: 2.6,
+                                     size: { $0 ? CGSize(width: 190, height: 34) : CGSize(width: 170, height: 34) },
+                                     caption: { $0 ? "When an agent needs approval" : "When a task finishes" },
+                                     content: { needsApproval in
+                    HStack(spacing: 6) {
+                        Image(systemName: needsApproval ? "hand.raised.fill" : "checkmark.circle.fill")
+                            .foregroundStyle(needsApproval ? .orange : .green)
+                        Text(needsApproval ? "Needs approval" : "Task finished")
+                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
                     }
-                    MockIsland(width: 170, height: 34, radius: 17) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                            Text("Task finished").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-                        }
-                    }
-                }
-                .padding(.top, 10)
+                })
             }
 
             SettingsSection("Approval Alerts") {

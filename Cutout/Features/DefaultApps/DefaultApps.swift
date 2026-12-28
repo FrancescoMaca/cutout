@@ -47,8 +47,10 @@ enum DefaultApps {
     static let categories: [Category] = [
         Category(name: "Text & Documents", symbol: "doc.text.fill",
                  extensions: ["txt", "md", "rtf", "pdf", "epub", "doc", "docx", "pages", "log"]),
-        Category(name: "Spreadsheets & Presentations", symbol: "tablecells.fill",
-                 extensions: ["csv", "tsv", "xls", "xlsx", "numbers", "ppt", "pptx", "key"]),
+        Category(name: "Spreadsheets", symbol: "tablecells.fill",
+                 extensions: ["csv", "tsv", "xls", "xlsx", "numbers"]),
+        Category(name: "Presentations", symbol: "rectangle.on.rectangle.angled.fill",
+                 extensions: ["ppt", "pptx", "key"]),
         Category(name: "Audio & Video", symbol: "play.rectangle.fill",
                  extensions: ["mp4", "mov", "mkv", "avi", "webm", "m4v", "mp3", "m4a", "wav", "flac", "aac", "ogg"]),
         Category(name: "Images", symbol: "photo.fill",

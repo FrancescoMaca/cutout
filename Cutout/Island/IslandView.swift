@@ -540,6 +540,10 @@ struct IslandView: View {
         }
     }
 
+    private func restsAsPill(_ layout: IslandLayout, _ idle: IdleArrangement) -> Bool {
+        layout.pill != nil && !model.isTucked && !(idle.hasItems || !idle.activities.isEmpty || idle.showsKeepAwake)
+    }
+
     @ViewBuilder
     private func compact(_ layout: IslandLayout) -> some View {
         let size = CGSize(width: layout.compactWidth, height: layout.closedHeight)
@@ -558,7 +562,9 @@ struct IslandView: View {
                     restingContent(pill)
                 }
             }
-            .frame(height: layout.closedHeight)
+            // A resting pill is shorter than the closed height. Its content is centred in the pill
+            // that is drawn, not in the room the pill could take.
+            .frame(height: restsAsPill(layout, idle) ? min(layout.closedSize.height, layout.closedHeight) : layout.closedHeight)
 
             if layout.hasLyricsStrip {
                 NotchLyricsLines(content: lyrics.content, music: music)

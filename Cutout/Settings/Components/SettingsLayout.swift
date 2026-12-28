@@ -26,41 +26,63 @@ struct SettingsPage<Content: View>: View {
         self.content = content()
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(title)
-                .font(SettingsMetrics.pageTitleFont)
-                .lineLimit(1)
-                .frame(maxWidth: SettingsMetrics.contentMaxWidth, alignment: .leading)
-                .padding(.horizontal, SettingsMetrics.pageMargin + 4)
-                .frame(maxWidth: .infinity)
-                .frame(height: SettingsMetrics.headerHeight)
-                .accessibilityAddTraits(.isHeader)
+    @State private var scrolled = false
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-                        content
-                    }
-                    .frame(maxWidth: SettingsMetrics.contentMaxWidth, alignment: .leading)
-                    .padding(.horizontal, SettingsMetrics.pageMargin)
-                    .padding(.top, 4)
-                    .padding(.bottom, SettingsMetrics.pageMargin)
-                    .frame(maxWidth: .infinity)
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                    content
                 }
-                .task(id: focus) {
-                    guard let focus else { return }
-                    // The page may only just have appeared.
-                    try? await Task.sleep(for: .milliseconds(80))
-                    guard !Task.isCancelled else { return }
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
-                        proxy.scrollTo(focus, anchor: .center)
-                    }
+                .frame(maxWidth: SettingsMetrics.contentMaxWidth, alignment: .leading)
+                .padding(.horizontal, SettingsMetrics.pageMargin)
+                .padding(.top, 6)
+                .padding(.bottom, SettingsMetrics.pageMargin)
+                .frame(maxWidth: .infinity)
+            }
+            .trackingScroll($scrolled)
+            // The title stays put, over a blur of whatever scrolls under it.
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .task(id: focus) {
+                guard let focus else { return }
+                // The page may only just have appeared.
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                    proxy.scrollTo(focus, anchor: .center)
                 }
             }
         }
         // The title takes the title bar's place.
         .ignoresSafeArea(.container, edges: .top)
+    }
+
+    private var header: some View {
+        Text(title)
+            .font(SettingsMetrics.pageTitleFont)
+            .lineLimit(1)
+            .frame(maxWidth: SettingsMetrics.contentMaxWidth, alignment: .leading)
+            .padding(.horizontal, SettingsMetrics.pageMargin + 4)
+            .frame(maxWidth: .infinity)
+            .frame(height: SettingsMetrics.headerHeight)
+            .background(.bar)
+            .overlay(alignment: .bottom) {
+                SettingsMetrics.separator.frame(height: 0.5).opacity(scrolled ? 1 : 0)
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: scrolled)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// Reports whether a scroll view has moved off its top.
+    @ViewBuilder
+    fileprivate func trackingScroll(_ scrolled: Binding<Bool>) -> some View {
+        if #available(macOS 15.0, *) {
+            onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, value in scrolled.wrappedValue = value }
+        } else {
+            self
+        }
     }
 }
 

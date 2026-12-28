@@ -88,36 +88,37 @@ struct DefaultAppsSettingsPage: View {
     }
 
     private func header(_ category: DefaultApps.Category) -> some View {
-        let open = expanded.contains(category.id)
+        let open = expanded.contains(category.id) || searching
         let changed = category.extensions.filter { ext in settings.defaultAppRules.contains { $0.ext == ext } }.count
         return HStack(spacing: 0) {
             Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                if open { expanded.remove(category.id) } else { expanded.insert(category.id) }
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    if expanded.contains(category.id) { expanded.remove(category.id) } else { expanded.insert(category.id) }
+                }
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: category.symbol)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20)
+                    Text(category.name)
+                        .font(SettingsMetrics.labelFont)
+                    Spacer()
+                    Text(changed > 0 ? "\(changed) modified" : "\(category.extensions.count) types")
+                        .font(SettingsMetrics.detailFont)
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .frame(width: 12)
+                }
+                .padding(.leading, SettingsMetrics.rowPadding)
+                .frame(height: 38)
+                .contentShape(Rectangle())
             }
-        } label: {
-            HStack(spacing: 9) {
-                Image(systemName: category.symbol)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20)
-                Text(category.name)
-                    .font(SettingsMetrics.labelFont)
-                Spacer()
-                Text(changed > 0 ? "\(changed) of \(category.extensions.count) changed" : "\(category.extensions.count) types")
-                    .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(open ? 90 : 0))
-            }
-            .padding(.leading, SettingsMetrics.rowPadding)
-            .frame(height: 38)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(.isButton)
+            .buttonStyle(.plain)
+
             Menu {
                 Button("Reset to macOS Defaults…", role: .destructive) { resetting = category }
                     .disabled(changed == 0)
@@ -130,83 +131,47 @@ struct DefaultAppsSettingsPage: View {
         }
     }
 
+    // MARK: Rows
+
+    /// The columns every row shares, so the selectors line up down the whole page.
+    private enum Column {
+        static let marker: CGFloat = 8
+        static let type: CGFloat = 56
+        static let selector: CGFloat = 230
+        static let reset: CGFloat = 24
+    }
+
     private func row(for ext: String, removable: Bool) -> some View {
         _ = refresh
         let rule = settings.defaultAppRules.first { $0.ext == ext }
         let system = DefaultApps.current(for: ext)
-        let siblings = DefaultApps.siblings(of: ext)
         let known = DefaultApps.type(for: ext) != nil
         let inEffect = rule.map(DefaultApps.isInEffect) ?? true
+        let candidates = DefaultApps.candidates(for: ext)
+        let siblings = DefaultApps.siblings(of: ext)
 
         var tip = ""
         if !known {
             tip = "macOS doesn't know this extension."
         } else if let rule, !inEffect {
             tip = "macOS is using \(system.map(DefaultApps.name(of:)) ?? "another app") for this right now. \(rule.appName) is set here."
-        } else if !siblings.isEmpty {
-            tip = "Also changes \(siblings.map { ".\($0)" }.joined(separator: ", "))"
+        } else if rule != nil {
+            tip = "Set by Cutout. Left alone, macOS would use \(rule?.previousPath.map { DefaultApps.name(of: URL(fileURLWithPath: $0)) } ?? "its own choice")."
+        } else if system != nil, candidates.count == 1 {
+            tip = "\(system.map(DefaultApps.name(of:)) ?? "This app") is the only app on this Mac registered for this type."
+        } else if system == nil {
+            tip = "No installed app is registered to open this type."
         }
+        if !siblings.isEmpty { tip += (tip.isEmpty ? "" : " ") + "Also changes \(siblings.map { ".\($0)" }.joined(separator: ", "))." }
 
-        return VStack(spacing: 0) {
-            SettingsSeparator()
-            HStack(spacing: 8) {
-                Text(".\(ext)")
-                    .font(.system(size: 13, design: .monospaced))
-                if !inEffect {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.orange)
-                }
-                Spacer(minLength: 8)
-                menu(for: ext, rule: rule, system: system, known: known)
-            }
-            .padding(.horizontal, SettingsMetrics.rowPadding)
-            .frame(height: 32)
-        }
-        .help(tip)
-        .contextMenu {
-            if removable {
-                Button("Remove from List") {
-                    reset(rule, ext: ext)
-                    settings.defaultAppListed.removeAll { $0 == ext }
-                }
-            }
-        }
-    }
-
-    private func menu(for ext: String, rule: DefaultAppRule?, system: URL?, known: Bool) -> some View {
-        Menu {
-            Button {
-                reset(rule, ext: ext)
-            } label: {
-                Text(rule == nil ? "Default" + (system.map { " (\(DefaultApps.name(of: $0)))" } ?? "") : "Default")
-            }
-            let apps = DefaultApps.candidates(for: ext)
-            if !apps.isEmpty { Divider() }
-            ForEach(apps, id: \.path) { app in
-                Button {
-                    choose(app, for: ext)
-                } label: {
-                    Text(DefaultApps.name(of: app) + (rule?.appPath == app.path ? "  ✓" : ""))
-                }
-            }
-            Divider()
-            Button("Other…") {
-                if let app = DefaultApps.chooseApp() { choose(app, for: ext) }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                if let icon = rule.map({ NSWorkspace.shared.icon(forFile: $0.appPath) }) ?? system.map({ NSWorkspace.shared.icon(forFile: $0.path) }) {
-                    Image(nsImage: icon).resizable().frame(width: 15, height: 15)
-                }
-                Text(rule?.appName ?? (system.map { "Default · \(DefaultApps.name(of: $0))" } ?? "Default"))
-                    .font(.system(size: 12))
-                    .lineLimit(1)
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .disabled(busy.contains(ext) || !known)
+        return FileTypeRow(
+            ext: ext, rule: rule, system: system, known: known, inEffect: inEffect,
+            busy: busy.contains(ext), candidates: candidates, tip: tip,
+            reset: { reset(rule, ext: ext) },
+            choose: { choose($0, for: ext) },
+            other: { if let app = DefaultApps.chooseApp() { choose(app, for: ext) } },
+            remove: removable ? { reset(rule, ext: ext); settings.defaultAppListed.removeAll { $0 == ext } } : nil
+        )
     }
 
     private func choose(_ app: URL, for ext: String) {
@@ -284,5 +249,118 @@ private struct AddFileTypeSheet: View {
         guard problem == nil, !new.isEmpty else { return }
         settings.defaultAppListed.append(contentsOf: new)
         dismiss()
+    }
+}
+
+
+/// One file type: its extension, the app that opens it, and a way back to the macOS choice.
+private struct FileTypeRow: View {
+    let ext: String
+    let rule: DefaultAppRule?
+    let system: URL?
+    let known: Bool
+    let inEffect: Bool
+    let busy: Bool
+    let candidates: [URL]
+    let tip: String
+    let reset: () -> Void
+    let choose: (URL) -> Void
+    let other: () -> Void
+    let remove: (() -> Void)?
+
+    @State private var hovered = false
+    @State private var menuHovered = false
+
+    /// The app that opens the type now: the one Cutout set, or the one macOS picked.
+    private var appURL: URL? { rule.map { URL(fileURLWithPath: $0.appPath) } ?? system }
+    private var appName: String { rule?.appName ?? system.map(DefaultApps.name(of:)) ?? "No default application" }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Color(nsColor: .separatorColor).opacity(0.5).frame(height: 1)
+                .padding(.leading, SettingsMetrics.rowPadding + 18).padding(.trailing, SettingsMetrics.rowPadding)
+            HStack(spacing: 10) {
+                // A blue dot marks a choice Cutout made. Orange means macOS undid it.
+                Circle()
+                    .fill(rule == nil ? Color.clear : (inEffect ? Color.accentColor : Color.orange))
+                    .frame(width: 6, height: 6)
+                    .frame(width: 8)
+                    .accessibilityHidden(true)
+                Text(".\(ext)")
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 56, alignment: .leading)
+                Spacer(minLength: 8)
+                selector
+                Group {
+                    if rule != nil {
+                        Button(action: reset) { Image(systemName: "arrow.counterclockwise") }
+                            .buttonStyle(.borderless).foregroundStyle(.secondary)
+                            .help("Go back to the app macOS picks")
+                            .accessibilityLabel("Reset .\(ext) to the macOS default")
+                    } else if let remove {
+                        Button(action: remove) { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless).foregroundStyle(.tertiary)
+                            .help("Remove from the list")
+                            .accessibilityLabel("Remove .\(ext) from the list")
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: 24)
+            }
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .frame(height: 40)
+            .background(Color.primary.opacity(hovered ? 0.035 : 0))
+            .onHover { hovered = $0 }
+        }
+        .help(tip)
+    }
+
+    private var selector: some View {
+        Menu {
+            if rule != nil {
+                Button("Use the macOS Default", action: reset)
+                Divider()
+            }
+            if !candidates.isEmpty {
+                Section("Apps That Can Open .\(ext)") {
+                    ForEach(candidates, id: \.path) { app in
+                        Button { choose(app) } label: {
+                            Text(DefaultApps.name(of: app) + (appURL?.path == app.path ? "  ✓" : ""))
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button("Other…", action: other)
+        } label: {
+            HStack(spacing: 8) {
+                if let appURL {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path)).resizable().frame(width: 24, height: 24)
+                } else {
+                    Image(systemName: "questionmark.app.dashed").font(.system(size: 18)).foregroundStyle(.tertiary).frame(width: 24, height: 24)
+                }
+                Text(appName)
+                    .font(.system(size: 12))
+                    .foregroundStyle(appURL == nil ? .secondary : .primary)
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .frame(width: 230, height: 32)
+            .background(Color.primary.opacity(menuHovered ? 0.11 : 0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+            .onHover { menuHovered = $0 }
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(busy || !known)
+        .opacity(busy ? 0.5 : 1)
+        .accessibilityLabel("App that opens .\(ext) files")
+        .accessibilityValue(appName)
     }
 }

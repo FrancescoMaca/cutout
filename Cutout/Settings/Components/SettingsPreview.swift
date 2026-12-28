@@ -36,25 +36,77 @@ struct SettingsPreviewStage<Content: View>: View {
     }
 }
 
-/// The island's shape in a given size, in black, with whatever is on it.
+/// The island, in the shape it has on screen: curved ears at the top that meet the edge of the
+/// screen, and rounded corners below. `width` and `height` are the body's; the ears are extra.
 struct MockIsland<Content: View>: View {
     let width: CGFloat
     let height: CGFloat
-    var radius: CGFloat = 14
+    var radius: CGFloat = 12
     private let content: Content
 
-    init(width: CGFloat, height: CGFloat, radius: CGFloat = 14, @ViewBuilder content: () -> Content) {
+    init(width: CGFloat, height: CGFloat, radius: CGFloat = 12, @ViewBuilder content: () -> Content) {
         self.width = width
         self.height = height
         self.radius = radius
         self.content = content()
     }
 
+    /// The corners can't be rounder than the island is tall, or the ears would run into them.
+    private var effectiveRadius: CGFloat { max(0, min(radius, height / 2.53, width / 5.06)) }
+
     var body: some View {
         content
             .frame(width: width, height: height)
-            .background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius,
-                                                           style: .continuous))
+            .padding(.horizontal, effectiveRadius)
+            .background(.black, in: IslandShape(cornerRadius: effectiveRadius))
+    }
+}
+
+/// One island that changes between several things, the way the real one does: it resizes to fit
+/// each, and what it shows fades across. With Reduce Motion it swaps without moving.
+struct CyclingIslandPreview<Item: Hashable, Content: View>: View {
+    let items: [Item]
+    var interval: Double = 2.4
+    let size: (Item) -> CGSize
+    let caption: (Item) -> String
+    @ViewBuilder let content: (Item) -> Content
+
+    @State private var index = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var current: Item? { items.isEmpty ? nil : items[index % items.count] }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let item = current {
+                let size = size(item)
+                MockIsland(width: size.width, height: size.height) {
+                    content(item)
+                        .id(item)
+                        .transition(.opacity.animation(.easeInOut(duration: 0.18)))
+                }
+                Text(caption(item))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .shadow(color: .black.opacity(0.3), radius: 1)
+                    .id(caption(item))
+                    .transition(.opacity.animation(.easeInOut(duration: 0.18)))
+            } else {
+                MockIsland(width: 150, height: 26) { EmptyView() }.opacity(0.4)
+                Text("Everything is off")
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.78), value: index)
+        .task(id: items.count) {
+            index = 0
+            guard items.count > 1 else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(interval))
+                guard !Task.isCancelled else { return }
+                index += 1
+            }
+        }
     }
 }
 

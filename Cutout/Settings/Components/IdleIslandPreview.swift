@@ -26,7 +26,7 @@ struct IdleIslandPreview: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let scale = min(1, (proxy.size.width - 20) / islandWidth)
+            let scale = min(1, (proxy.size.width - 40) / (islandWidth + 20))
 
             island
                 .scaleEffect(scale, anchor: .top)
@@ -62,8 +62,9 @@ struct IdleIslandPreview: View {
         }
         .padding(.horizontal, Self.edgePadding)
         .frame(width: islandWidth, height: Self.height)
-        .background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12,
-                                                       style: .continuous))
+        // The ears at the top, which meet the edge of the screen.
+        .padding(.horizontal, 10)
+        .background(.black, in: IslandShape(cornerRadius: 10))
     }
 
     @ViewBuilder

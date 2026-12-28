@@ -39,7 +39,7 @@ struct AppearanceSettingsPage: View {
                         .padding(.vertical, 7)
                 }
                 SettingsSlider(setting: .transparency, value: $settings.glassClarity, range: 0...1,
-                               step: 0.01, text: "\(Int((settings.glassClarity * 100).rounded()))% clear")
+                               step: 0.01, text: "\(Int((settings.glassClarity * 100).rounded()))%")
                     .disabled(!usesGlass)
                 SettingsToggle(.hoverPreview, isOn: $settings.glassOnPreview)
                     .disabled(!usesGlass)
@@ -121,8 +121,8 @@ private struct AppearancePreview: View {
     }
 
     var body: some View {
-        let shape = UnevenRoundedRectangle(bottomLeadingRadius: state == .idle ? 10 : 22,
-                                           bottomTrailingRadius: state == .idle ? 10 : 22, style: .continuous)
+        let radius: CGFloat = min(state == .idle ? 10 : 18, size.height / 2.53)
+        let shape = IslandShape(cornerRadius: radius)
         let shade = IslandGlassShade(theme: settings.islandTheme, clarity: settings.glassClarity, solidHeight: 20, tint: .pink)
 
         SettingsPreviewStage(height: 170, label: "Preview of the \(state.rawValue.lowercased()) island") {
@@ -139,11 +139,11 @@ private struct AppearancePreview: View {
                 }
                 content
             }
-            .frame(width: size.width, height: size.height)
+            .frame(width: size.width + 2 * radius, height: size.height)
             .clipShape(shape)
             .overlay {
                 if let edge {
-                    shape.strokeBorder(edge, lineWidth: max(1, settings.edgeClearance / 2))
+                    shape.stroke(edge, lineWidth: max(1, settings.edgeClearance / 2))
                         .blur(radius: 1.2).opacity(0.9)
                 }
             }
