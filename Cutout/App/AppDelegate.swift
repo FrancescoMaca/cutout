@@ -53,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         performanceRun = PerformanceRun.startIfRequested(environment: environment, model: model)
+            ?? ScreenshotRun.startIfRequested(environment: environment, model: model)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

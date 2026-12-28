@@ -56,7 +56,20 @@ final class CalendarManager: ObservableObject {
         }
     }
 
+    /// Stands in made-up events, for the pictures in the README. Nothing is read from the calendar after this.
+    private var isSampled = false
+    func useSampleEvents() {
+        isSampled = true
+        access = .granted
+        let day = Calendar.current.startOfDay(for: Date())
+        events = [
+            UpcomingEvent(id: "sample-1", title: "Design review", start: day.addingTimeInterval(14 * 3600), isAllDay: false, color: .blue),
+            UpcomingEvent(id: "sample-2", title: "Dentist", start: day.addingTimeInterval(86400 + 9 * 3600), isAllDay: false, color: .orange)
+        ]
+    }
+
     func refresh() {
+        guard !isSampled else { return }
         updateAccess()
         guard access == .granted else {
             events = []

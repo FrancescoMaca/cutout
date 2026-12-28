@@ -2,9 +2,53 @@
 
 A notch app for macOS. It borrows Notchly's look and hover motion and adds a tabbed panel with more tools in it.
 
+## Screenshots
+
+Everything below is the app running with made-up data: a test song, a test city, invented calendar events. Nothing in the pictures comes from a real library, inbox or clipboard.
+
+### The island
+
+| Home | Music |
+| --- | --- |
+| ![Home](docs/screenshots/island/home.png) | ![Music](docs/screenshots/island/music.png) |
+| **Timer and stopwatch** | **System monitor and fan control** |
+| ![Timer](docs/screenshots/island/timer.png) | ![System](docs/screenshots/island/system.png) |
+| **Weather** | **Weather in a storm** |
+| ![Weather](docs/screenshots/island/weather-rain.png) | ![Thunderstorm](docs/screenshots/island/weather-storm.png) |
+| **Quick settings** | **Closed, with a song playing** |
+| ![Settings](docs/screenshots/island/settings.png) | ![Closed](docs/screenshots/island/closed-music.png) |
+
+### Popups
+
+| Notification | Bluetooth device |
+| --- | --- |
+| ![Notification](docs/screenshots/island/notification.png) | ![Device](docs/screenshots/island/device.png) |
+| **Agent needs approval** | **Agent task finished** |
+| ![Needs approval](docs/screenshots/island/agent-approval.png) | ![Task finished](docs/screenshots/island/agent-done.png) |
+
+### Audio Mixer add-on
+
+| Mixer | Routing |
+| --- | --- |
+| ![Mixer](docs/screenshots/audio-mixer/mixer.png) | ![Routing](docs/screenshots/audio-mixer/routing.png) |
+| **Soundboard** | **Devices and virtual devices** |
+| ![Soundboard](docs/screenshots/audio-mixer/soundboard.png) | ![Devices](docs/screenshots/audio-mixer/devices.png) |
+
+### Settings
+
+| Appearance, with a live preview | Idle Display |
+| --- | --- |
+| ![Appearance](docs/screenshots/settings/appearance.png) | ![Idle Display](docs/screenshots/settings/idle-display.png) |
+| **Calls** | **Shelf and screenshots** |
+| ![Calls](docs/screenshots/settings/calls.png) | ![Shelf and screenshots](docs/screenshots/settings/shelf-and-screenshots.png) |
+| **Add-ons**: pick the features you want, and remove the rest | |
+| ![Add-ons](docs/screenshots/settings/add-ons.png) | |
+
+The pictures are taken by the app itself. Put a file called `shot-request` next to a copy of Cutout in the project's `build` folder and it goes through each page and popup with the Testing page's data (see `ScreenshotRun.swift`).
+
 ## Settings window and notch themes
 
-Open it from "All settings…" on the Settings page in the island, or from the menu bar icon. The sidebar groups its pages under Island (General, Appearance, Idle Display), Activity (Music & Battery, System Indicators, Calls, Notifications), Tools (Features, Passwords, Weather, Agents) and Developer (Testing). Its search field looks through category names, setting names and descriptions; picking a result opens the page and lights up the setting. The window remembers the last page, its size and its position. It follows light and dark appearance and uses standard macOS controls.
+Open it from "All settings…" on the Settings page in the island, or from the menu bar icon. The sidebar groups its pages under Cutout (General, Appearance, Displays, Idle Display), Activities (Music, Battery, System Indicators, Calls, Notifications), Features (Shelf & Screenshots, Default Apps, Weather, Agents, Projects) and Extensions (Add-ons). Testing is under Advanced, and only shows once Show Developer Tools is on in General. Its search field looks through category names, setting names and descriptions; picking a result opens the page and lights up the setting. The window remembers the last page, its size and its position. It follows light and dark appearance and uses standard macOS controls.
 
 Where a setting needs a macOS permission, the page says when it's missing and links to the right part of System Settings. macOS has no way to check permission to record system audio, so the Audio Visualizer never says it's granted.
 
