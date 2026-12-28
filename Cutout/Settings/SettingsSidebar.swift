@@ -35,8 +35,7 @@ struct SettingsSidebar: View {
         }
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { SidebarGlass() }
-        // The glass floats inside the window, the way System Settings draws its sidebar.
+        // No pane of its own: the sidebar sits straight on the window's material.
         .padding(.leading, 8)
         .padding(.top, 8)
         .padding(.bottom, 8)
@@ -179,40 +178,5 @@ private struct SettingsIcon: View {
             .background(color.gradient,
                         in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
             .accessibilityHidden(true)
-    }
-}
-
-/// A rounded pane of native glass, with no tint of its own.
-private struct SidebarGlass: View {
-    /// The window's own corner less the 8 points the glass sits inside it, so that the two curves
-    /// run side by side. macOS 26 windows are much rounder (about 26), as in System Settings.
-    static let radius: CGFloat = {
-        if #available(macOS 26.0, *) { return 20 }
-        return 9
-    }()
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-
-        ZStack {
-            if reduceTransparency {
-                shape.fill(Color(nsColor: .controlBackgroundColor))
-            } else {
-                glass(shape)
-            }
-            shape.strokeBorder(Color.primary.opacity(scheme == .dark ? 0.10 : 0.08), lineWidth: 0.5)
-        }
-    }
-
-    @ViewBuilder
-    private func glass(_ shape: RoundedRectangle) -> some View {
-        if #available(macOS 26.0, *) {
-            Color.clear.glassEffect(.regular, in: shape)
-        } else {
-            shape.fill(.ultraThinMaterial)
-        }
     }
 }
