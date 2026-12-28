@@ -57,20 +57,26 @@ struct SettingsPage<Content: View>: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    /// A blur that is solid behind the title and dissolves over the next few points, as in System Settings.
+    /// A progressive blur: strongest at the top, almost none at the bottom, with a soft shadow at
+    /// the very top edge. Stacked thin materials each fade out sooner than the one below, so the
+    /// blur builds toward the top. Nothing is painted over the content except blur.
     private var fade: some View {
-        let solid = SettingsMetrics.headerHeight
-        let total = solid + 22
-        return Rectangle()
-            .fill(.regularMaterial)
-            .overlay(Color(nsColor: .windowBackgroundColor).opacity(0.55))
-            .frame(height: total)
-            .mask(LinearGradient(stops: [
-                .init(color: .black, location: 0),
-                .init(color: .black, location: solid / total),
-                .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-            .opacity(scrolled ? 1 : 0)
-            .allowsHitTesting(false)
+        let total = SettingsMetrics.headerHeight + 28
+        return ZStack(alignment: .top) {
+            ForEach(0..<4, id: \.self) { layer in
+                let height = total * (1 - CGFloat(layer) * 0.22)
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .frame(height: height)
+                    .mask(LinearGradient(colors: [.black, .black.opacity(0.0)],
+                                         startPoint: UnitPoint(x: 0.5, y: layer == 0 ? 0.35 : 0.15), endPoint: .bottom))
+            }
+            LinearGradient(colors: [.black.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 14)
+        }
+        .frame(height: total, alignment: .top)
+        .opacity(scrolled ? 1 : 0)
+        .allowsHitTesting(false)
     }
 
     private var header: some View {
