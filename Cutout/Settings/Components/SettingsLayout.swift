@@ -57,6 +57,22 @@ struct SettingsPage<Content: View>: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
+    /// A blur that is solid behind the title and dissolves over the next few points, as in System Settings.
+    private var fade: some View {
+        let solid = SettingsMetrics.headerHeight
+        let total = solid + 22
+        return Rectangle()
+            .fill(.regularMaterial)
+            .overlay(Color(nsColor: .windowBackgroundColor).opacity(0.55))
+            .frame(height: total)
+            .mask(LinearGradient(stops: [
+                .init(color: .black, location: 0),
+                .init(color: .black, location: solid / total),
+                .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+            .opacity(scrolled ? 1 : 0)
+            .allowsHitTesting(false)
+    }
+
     private var header: some View {
         Text(title)
             .font(SettingsMetrics.pageTitleFont)
@@ -65,10 +81,7 @@ struct SettingsPage<Content: View>: View {
             .padding(.horizontal, SettingsMetrics.pageMargin + 4)
             .frame(maxWidth: .infinity)
             .frame(height: SettingsMetrics.headerHeight)
-            .background(.bar)
-            .overlay(alignment: .bottom) {
-                SettingsMetrics.separator.frame(height: 0.5).opacity(scrolled ? 1 : 0)
-            }
+            .background(alignment: .top) { fade }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: scrolled)
             .accessibilityAddTraits(.isHeader)
     }
