@@ -50,14 +50,6 @@ struct MusicSettingsPage: View {
                     }
                 }
             }
-
-            SettingsSection("Battery") {
-                SettingsToggle(.batteryStatus, isOn: $settings.showBattery)
-                SettingsStepper(setting: .lowBattery, value: $settings.lowBatteryThreshold,
-                                range: 5...50, step: 5, text: "\(settings.lowBatteryThreshold)%")
-            } footer: {
-                SettingsFooter("For the closed island, use Idle Display.")
-            }
         }
         .onReceive(AudioLevelMonitor.shared.$failedToStart.removeDuplicates()) { tapFailed = $0 }
     }

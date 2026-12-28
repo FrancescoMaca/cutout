@@ -34,6 +34,8 @@ final class SettingsWindowController: NSObject {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         placeWindowButtons()
+        // Nothing has focus yet, so the search field doesn't open with a ring around it.
+        window?.makeFirstResponder(nil)
     }
 
     func show(addon id: String) {

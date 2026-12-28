@@ -10,6 +10,7 @@ import AppKit
 struct SettingsSidebar: View {
     @ObservedObject var navigation: SettingsNavigation
     @ObservedObject var addons: AddonManager
+    @AppStorage(SettingsNavigation.developerKey) private var developerMode = false
 
     private var isSearching: Bool {
         !navigation.query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -55,7 +56,7 @@ struct SettingsSidebar: View {
 
     private var categories: some View {
         List(selection: selection) {
-            ForEach(SettingsCategory.groups) { group in
+            ForEach(SettingsCategory.groups(developer: developerMode)) { group in
                 Section(group.title) {
                     rows(group.categories)
                 }
@@ -181,7 +182,7 @@ private struct SettingsIcon: View {
     }
 }
 
-/// A rounded pane of glass with a soft tint that fades from blue at the top to teal below.
+/// A rounded pane of native glass, with no tint of its own.
 private struct SidebarGlass: View {
     /// The window's own corner less the 8 points the glass sits inside it, so that the two curves
     /// run side by side. macOS 26 windows are much rounder (about 26), as in System Settings.
@@ -195,10 +196,6 @@ private struct SidebarGlass: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-        let tint = LinearGradient(
-            colors: [Color(red: 0.25, green: 0.42, blue: 0.80), Color(red: 0.10, green: 0.55, blue: 0.55)],
-            startPoint: .topLeading, endPoint: .bottomTrailing
-        )
 
         ZStack {
             if reduceTransparency {
@@ -206,16 +203,8 @@ private struct SidebarGlass: View {
             } else {
                 glass(shape)
             }
-            shape.fill(tint).opacity(scheme == .dark ? 0.30 : 0.16)
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: [Color.white.opacity(scheme == .dark ? 0.22 : 0.5), Color.white.opacity(0.05)],
-                    startPoint: .top, endPoint: .bottom
-                ),
-                lineWidth: 1
-            )
+            shape.strokeBorder(Color.primary.opacity(scheme == .dark ? 0.10 : 0.08), lineWidth: 0.5)
         }
-        .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
     }
 
     @ViewBuilder

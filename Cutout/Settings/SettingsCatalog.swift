@@ -24,6 +24,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case customization
     case idle
     case music
+    case battery
     case animations
     case calls
     case notifications
@@ -39,12 +40,19 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case addon
 
     /// The sidebar's groups, each under its own title.
-    static let groups: [SettingsCategoryGroup] = [
-        SettingsCategoryGroup(title: "Island", categories: [.general, .displays, .customization, .idle]),
-        SettingsCategoryGroup(title: "Activity", categories: [.music, .animations, .calls, .notifications]),
-        SettingsCategoryGroup(title: "Tools", categories: [.features, .defaultApps, .weather, .agents, .addons]),
-        SettingsCategoryGroup(title: "Developer", categories: [.projects, .testing])
-    ]
+    static var groups: [SettingsCategoryGroup] { groups(developer: SettingsNavigation.developerMode) }
+
+    /// Testing is for development, so it only shows once Developer Tools is turned on in General.
+    static func groups(developer: Bool) -> [SettingsCategoryGroup] {
+        var all = [
+            SettingsCategoryGroup(title: "Cutout", categories: [.general, .customization, .displays, .idle]),
+            SettingsCategoryGroup(title: "Activities", categories: [.music, .battery, .animations, .calls, .notifications]),
+            SettingsCategoryGroup(title: "Features", categories: [.features, .defaultApps, .weather, .agents, .projects]),
+            SettingsCategoryGroup(title: "Extensions", categories: [.addons])
+        ]
+        if developer { all.append(SettingsCategoryGroup(title: "Advanced", categories: [.testing])) }
+        return all
+    }
 
     var id: String { rawValue }
 
@@ -54,11 +62,12 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .displays: return "Displays"
         case .customization: return "Appearance"
         case .idle: return "Idle Display"
-        case .music: return "Music & Battery"
+        case .music: return "Music"
+        case .battery: return "Battery"
         case .animations: return "System Indicators"
         case .calls: return "Calls"
         case .notifications: return "Notifications"
-        case .features: return "Features"
+        case .features: return "Shelf & Screenshots"
         case .defaultApps: return "Default Apps"
         case .weather: return "Weather"
         case .agents: return "Agents"
@@ -77,6 +86,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .customization: return .purple
         case .idle: return .indigo
         case .music: return .pink
+        case .battery: return .green
         case .animations: return .orange
         case .calls: return .green
         case .notifications: return .red
@@ -98,6 +108,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .customization: return "paintbrush.fill"
         case .idle: return "rectangle.topthird.inset.filled"
         case .music: return "music.note"
+        case .battery: return "battery.100.bolt"
         case .animations: return "speaker.wave.2.fill"
         case .calls: return "phone.fill"
         case .notifications: return "bell.badge.fill"
@@ -143,8 +154,10 @@ enum SettingID: String, CaseIterable, Identifiable {
         case .idleBattery, .idleTime, .idleDate, .idleWeather, .idleEvent, .idleCPU, .idleMemory,
              .idleDownload, .showAtOnce, .keepIdleItems:
             return .idle
-        case .nowPlaying, .audioVisualizer, .trackPreview, .spotifyShuffle, .lyricsTranslation, .batteryStatus, .lowBattery:
+        case .nowPlaying, .audioVisualizer, .trackPreview, .spotifyShuffle, .lyricsTranslation:
             return .music
+        case .batteryStatus, .lowBattery:
+            return .battery
         case .volume, .brightness, .replacePopups, .displayStyle, .focusChanges, .focusDuration, .networkChanges:
             return .animations
         case .showCalls, .faceTimeContact, .browserDetection, .discordControls:
@@ -349,12 +362,14 @@ enum SettingsSearchResult: Identifiable, Equatable {
             words.allSatisfy { text.localizedStandardContains($0) }
         }
 
+        let shown = Set(SettingsCategory.groups.flatMap(\.categories))
         let categories = SettingsCategory.allCases
-            .filter { $0 != .addon && has($0.title) }
+            .filter { $0 != .addon && shown.contains($0) && has($0.title) }
             .map { SettingsSearchResult.category($0) }
         let pages = addons.filter { has($0.name) }.map { SettingsSearchResult.addon($0.id) }
-        let named = SettingID.allCases.filter { has($0.title) }
-        let described = SettingID.allCases.filter { setting in
+        let available = SettingID.allCases.filter { shown.contains($0.category) }
+        let named = available.filter { has($0.title) }
+        let described = available.filter { setting in
             !named.contains(setting)
                 && has([setting.title, setting.detail ?? "", setting.keywords, setting.category.title]
                     .joined(separator: " "))
@@ -371,6 +386,9 @@ enum SettingsSearchResult: Identifiable, Equatable {
 @MainActor
 final class SettingsNavigation: ObservableObject {
     private static let key = "settingsCategory"
+    /// Whether the developer pages are shown. Turned on from General.
+    static let developerKey = "settingsDeveloperMode"
+    static var developerMode: Bool { UserDefaults.standard.bool(forKey: developerKey) }
 
     /// Remembered, so Settings opens where it was left.
     @Published private(set) var category = SettingsCategory(

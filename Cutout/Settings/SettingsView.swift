@@ -69,6 +69,8 @@ struct SettingsView: View {
             IdleSettingsPage(settings: settings, weather: weather, calendar: calendar, prepare: prepareIdleItem)
         case .music:
             MusicSettingsPage(settings: settings)
+        case .battery:
+            BatterySettingsPage(settings: settings)
         case .animations:
             IndicatorsSettingsPage(settings: settings)
         case .calls:

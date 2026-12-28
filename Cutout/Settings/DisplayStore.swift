@@ -102,6 +102,8 @@ struct DisplayInfo: Identifiable, Equatable {
     let hasNotch: Bool
     /// The Mac's main display, where the menu bar is.
     let isMain: Bool
+    /// Where it sits on the desk, in the Mac's shared coordinates.
+    let frame: CGRect
 }
 
 @MainActor
@@ -129,7 +131,7 @@ final class DisplayStore: ObservableObject {
             return DisplayInfo(
                 id: id, uuid: Self.uuid(of: id), name: screen.localizedName,
                 isBuiltIn: CGDisplayIsBuiltin(id) != 0, hasNotch: screen.safeAreaInsets.top > 0,
-                isMain: index == 0)
+                isMain: index == 0, frame: screen.frame)
         }
         if found != displays { displays = found }
     }

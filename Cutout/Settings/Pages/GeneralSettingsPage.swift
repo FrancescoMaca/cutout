@@ -3,6 +3,7 @@ import SwiftUI
 struct GeneralSettingsPage: View {
     @ObservedObject var settings: SettingsManager
     @StateObject var permissions = PermissionWatcher()
+    @AppStorage(SettingsNavigation.developerKey) private var developerMode = false
 
     var body: some View {
         SettingsPage(SettingsCategory.general.title) {
@@ -33,6 +34,15 @@ struct GeneralSettingsPage: View {
                 SettingsToggle(.openAtLogin, isOn: $settings.launchAtLogin)
                 if let error = settings.launchAtLoginError {
                     SettingsNoticeRow(message: error, isError: true)
+                }
+            }
+
+            SettingsSection("Advanced") {
+                SettingsRow("Show Developer Tools", detail: "Adds a Testing page for simulating music, calls and other activity.") {
+                    Toggle("Show Developer Tools", isOn: $developerMode)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(SettingsMetrics.switchSize)
                 }
             }
         }
