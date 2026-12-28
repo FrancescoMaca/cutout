@@ -132,6 +132,8 @@ final class SettingsWindowController: NSObject {
             window.toolbar = toolbar
             window.toolbarStyle = .unified
         }
+        // The system's own window color, which is neutral, in place of a see-through one.
+        window.backgroundColor = .windowBackgroundColor
         window.isReleasedWhenClosed = false
         window.contentMinSize = Self.minimumSize
         window.setContentSize(Self.windowSize)

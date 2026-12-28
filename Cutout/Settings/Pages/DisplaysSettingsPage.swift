@@ -17,9 +17,11 @@ struct DisplaysSettingsPage: View {
     private var ordered: [DisplayInfo] { displays.displays.sorted { $0.frame.minX < $1.frame.minX } }
 
     private func label(of display: DisplayInfo) -> String {
+        // The Mac's own screen has a long system name.
+        let name = display.isBuiltIn ? "Built-in Display" : display.name
         let same = ordered.filter { $0.name == display.name }
-        guard same.count > 1, let index = same.firstIndex(where: { $0.uuid == display.uuid }) else { return display.name }
-        return "\(display.name) (\(index + 1))"
+        guard same.count > 1, let index = same.firstIndex(where: { $0.uuid == display.uuid }) else { return name }
+        return "\(name) (\(index + 1))"
     }
 
     private var selected: DisplayInfo? {
@@ -115,7 +117,7 @@ private struct DisplayArrangement: View {
                 }
                 VStack(spacing: 1) {
                     Spacer(minLength: 0)
-                    Text(label(display)).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                    Text(label(display)).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     if display.isMain { Text("Main").font(.system(size: 9)).opacity(0.85) }
                 }
                 .foregroundStyle(.white)

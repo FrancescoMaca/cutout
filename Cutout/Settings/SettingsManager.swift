@@ -197,6 +197,23 @@ final class SettingsManager: ObservableObject {
         idleRight = right
     }
 
+    /// Puts an item on a side at a place in its order, from another side, from nowhere, or from
+    /// somewhere else on the same side. Returns whether it fit.
+    @discardableResult
+    func place(_ item: IdleItem, on side: IdleSide, at index: Int) -> Bool {
+        guard canPlace(item, on: side) else { return false }
+        var left = idleLeft.filter { $0 != item.rawValue }
+        var right = idleRight.filter { $0 != item.rawValue }
+        switch side {
+        case .left: left.insert(item.rawValue, at: min(max(index, 0), left.count))
+        case .right: right.insert(item.rawValue, at: min(max(index, 0), right.count))
+        case .off: break
+        }
+        idleLeft = left
+        idleRight = right
+        return true
+    }
+
     // MARK: Status animations
     @Published var showSoundStatus: Bool = SettingsManager.value("showSoundStatus", true) { didSet { save(showSoundStatus, "showSoundStatus") } }
     @Published var showBrightnessStatus: Bool = SettingsManager.value("showBrightnessStatus", true) {

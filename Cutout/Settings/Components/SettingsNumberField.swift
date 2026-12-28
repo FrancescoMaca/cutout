@@ -37,20 +37,28 @@ struct SettingsNumberField: View {
 struct SettingsValueRow: View {
     let title: String
     var detail: String?
+    /// The catalog entry, when the row is one, so search can find it and light it up.
+    var setting: SettingID?
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
     var decimals = 0
     var unit: String
 
+    private var control: some View {
+        HStack(spacing: 10) {
+            SteppedSlider(value: $value, range: range, step: step, label: title,
+                          valueText: "\(value.formatted(.number.precision(.fractionLength(decimals)))) \(unit)")
+                .frame(width: SettingsMetrics.sliderWidth)
+            SettingsNumberField(title: title, value: $value, range: range, decimals: decimals, unit: unit)
+        }
+    }
+
     var body: some View {
-        SettingsRow(title, detail: detail) {
-            HStack(spacing: 10) {
-                SteppedSlider(value: $value, range: range, step: step, label: title,
-                              valueText: "\(value.formatted(.number.precision(.fractionLength(decimals)))) \(unit)")
-                    .frame(width: SettingsMetrics.sliderWidth)
-                SettingsNumberField(title: title, value: $value, range: range, decimals: decimals, unit: unit)
-            }
+        if let setting {
+            SettingsRow(setting) { control }
+        } else {
+            SettingsRow(title, detail: detail) { control }
         }
     }
 }

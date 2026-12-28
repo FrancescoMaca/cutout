@@ -8,8 +8,8 @@ struct GeneralSettingsPage: View {
     var body: some View {
         SettingsPage(SettingsCategory.general.title) {
             SettingsSection("Island") {
-                SettingsSlider(setting: .islandWidth, value: $settings.islandWidth, range: 280...360,
-                               step: 2, text: "\(Int(settings.islandWidth)) pt")
+                SettingsValueRow(title: SettingID.islandWidth.title, setting: .islandWidth,
+                                 value: $settings.islandWidth, range: 280...360, step: 2, unit: "pt")
                 SettingsPicker(.display, selection: $settings.displayTarget) {
                     ForEach(DisplayTarget.allCases) { Text($0.title).tag($0) }
                 }
