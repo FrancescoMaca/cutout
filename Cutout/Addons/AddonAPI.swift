@@ -43,6 +43,10 @@ protocol CutoutAddonHost: NSObjectProtocol {
     /// It goes back to the named size by itself when the island closes or moves to another page.
     func setIslandPageSize(width: Double, height: Double)
     func resetIslandPageSize()
+    /// Whether another add-on is installed and running, by its bundle identifier.
+    func isInstalled(addon id: String) -> Bool
+    /// Asks another add-on to do something it offers through `perform(action:)`, such as "toggle".
+    func perform(_ action: String, inAddon id: String)
 }
 
 /// The class an add-on's bundle names as its principal class.

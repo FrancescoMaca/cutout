@@ -53,13 +53,27 @@ struct AddonsSettingsPage: View {
                 }
             }
 
+            if !systemInstalled.isEmpty || !systemAvailable.isEmpty {
+                SettingsSection("System") {
+                    ForEach(systemInstalled) { addon in
+                        row(symbol: addon.symbol, color: addon.color, name: addon.name, beta: addon.isBeta,
+                            detail: "\(addon.version) · \(addon.summary)") {
+                            installedMenu(addon)
+                        }
+                    }
+                    ForEach(systemAvailable) { entry in availableRow(entry) }
+                } footer: {
+                    SettingsFooter("These take over parts of macOS itself: shortcuts, gestures and search. Each one gives the original back when you turn it off or remove it.")
+                }
+            }
+
             SettingsSection("Installed") {
-                if addons.installed.isEmpty {
+                if others.isEmpty && systemInstalled.isEmpty {
                     SettingsRow("Nothing installed", detail: "Cutout only has what you add. Pick what you want below.") {
                         EmptyView()
                     }
                 }
-                ForEach(addons.installed) { addon in
+                ForEach(others) { addon in
                     row(symbol: addon.symbol, color: addon.color, name: addon.name, beta: addon.isBeta,
                         detail: "\(addon.version) · \(addon.summary)") {
                         installedMenu(addon)
@@ -68,7 +82,7 @@ struct AddonsSettingsPage: View {
             }
 
             SettingsSection("Available") {
-                let available = addons.catalog.filter { !addons.isInstalled($0.id) }
+                let available = addons.catalog.filter { !addons.isInstalled($0.id) && $0.group != Self.systemGroup }
                 switch addons.catalogState {
                 case .loading where addons.catalog.isEmpty:
                     SettingsRow("Looking for add-ons…") { ProgressView().controlSize(.small) }
@@ -80,16 +94,7 @@ struct AddonsSettingsPage: View {
                         SettingsRow("You have everything", detail: "Every add-on on the list is installed. New ones show up here.") { EmptyView() }
                     }
                 }
-                ForEach(available) { entry in
-                    row(symbol: entry.symbol ?? "puzzlepiece.extension.fill", color: .gray, name: entry.name, beta: entry.beta ?? false,
-                        detail: "\(entry.version) · \(entry.summary)") {
-                        if addons.busy.contains(entry.id) {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Button("Install") { addons.install(entry) }
-                        }
-                    }
-                }
+                ForEach(available) { entry in availableRow(entry) }
             } footer: {
                 SettingsFooter("Add-ons are code that runs inside Cutout. Cutout only loads ones signed by the same developer, and checks every download against the checksum on the list. To install one from a file, choose Install From File, or drop its zip on this page.")
             }
@@ -123,6 +128,24 @@ struct AddonsSettingsPage: View {
             }
         } message: {
             Text("Cutout stops loading it. You can add it again from this page.")
+        }
+    }
+
+    private static let systemGroup = "System"
+    private var systemInstalled: [AddonManager.Installed] { addons.installed.filter { $0.group == Self.systemGroup } }
+    private var others: [AddonManager.Installed] { addons.installed.filter { $0.group != Self.systemGroup } }
+    private var systemAvailable: [AddonManager.CatalogEntry] {
+        addons.catalog.filter { $0.group == Self.systemGroup && !addons.isInstalled($0.id) }
+    }
+
+    private func availableRow(_ entry: AddonManager.CatalogEntry) -> some View {
+        row(symbol: entry.symbol ?? "puzzlepiece.extension.fill", color: .gray, name: entry.name, beta: entry.beta ?? false,
+            detail: "\(entry.version) · \(entry.summary)") {
+            if addons.busy.contains(entry.id) {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("Install") { addons.install(entry) }
+            }
         }
     }
 

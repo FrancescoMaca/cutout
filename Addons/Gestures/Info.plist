@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.swondi.cutout.addon.gestures</string>
+	<key>CFBundleName</key>
+	<string>Gestures</string>
+	<key>CFBundleExecutable</key>
+	<string>Gestures</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>NSPrincipalClass</key>
+	<string>CutoutGesturesAddon</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.6</string>
+	<key>CutoutAddonAPIVersion</key>
+	<integer>1</integer>
+	<key>CutoutAddonSummary</key>
+	<string>Hot corners that can open Cutout Spotlight, with a pause before they fire and an optional modifier key.</string>
+	<key>CutoutAddonSymbol</key>
+	<string>rectangle.inset.topleft.filled</string>
+	<key>CutoutAddonColor</key>
+	<string>purple</string>
+	<key>CutoutAddonGroup</key>
+	<string>System</string>
+	<key>CutoutAddonBeta</key>
+	<true/>
+	<key>CutoutAddonMinAppVersion</key>
+	<string>0.4.3</string>
+</dict>
+</plist>

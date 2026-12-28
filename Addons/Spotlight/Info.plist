@@ -11,7 +11,7 @@
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.0.1</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSPrincipalClass</key>
@@ -26,5 +26,7 @@
 	<string>magnifyingglass</string>
 	<key>CutoutAddonColor</key>
 	<string>yellow</string>
+	<key>CutoutAddonGroup</key>
+	<string>System</string>
 </dict>
 </plist>

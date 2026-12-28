@@ -36,6 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment.addons.context.island = { [weak self] in self?.model }
         environment.addons.context.pinnedSpace = { [weak self] in self?.windowController.pinnedSpace }
         environment.addons.context.openSettings = { [weak environment] id in environment?.openSettings(addon: id) }
+        environment.addons.context.isInstalled = { [weak environment] id in environment?.addons.isInstalled(id) ?? false }
+        environment.addons.context.perform = { [weak environment] action, id in environment?.addons.perform(action, on: id) }
         environment.addons.start()
 
         // These two touch private system services, so give the window a moment first.

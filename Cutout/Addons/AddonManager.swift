@@ -27,6 +27,8 @@ final class AddonHostContext {
     var openSettings: (String) -> Void = { _ in }
     /// The name of an add-on's island page, if it has one.
     var tabKey: (String) -> String? = { _ in nil }
+    var isInstalled: (String) -> Bool = { _ in false }
+    var perform: (String, String) -> Void = { _, _ in }
 }
 
 /// What Cutout offers an add-on. Each add-on has its own.
@@ -63,6 +65,10 @@ final class AddonHost: NSObject, CutoutAddonHost {
     }
 
     func resetIslandPageSize() { context.island()?.setAddonPageSize(nil) }
+
+    func isInstalled(addon id: String) -> Bool { context.isInstalled(id) }
+
+    func perform(_ action: String, inAddon id: String) { context.perform(action, id) }
 }
 
 @MainActor
@@ -77,6 +83,8 @@ final class AddonManager: ObservableObject {
         let url: URL
         /// Still being tried out; shown with a Beta mark.
         var isBeta = false
+        /// The kind of add-on it is, such as "System", for the Add-ons page to gather them.
+        var group: String?
         /// What the add-on's settings page is made of, for the search to look through.
         let settingTitles: [String]
 
@@ -94,6 +102,7 @@ final class AddonManager: ObservableObject {
         let url: URL
         let sha256: String
         let beta: Bool?
+        let group: String?
     }
 
     /// One thing an add-on puts in the island.
@@ -285,6 +294,7 @@ final class AddonManager: ObservableObject {
             symbol: info["CutoutAddonSymbol"] as? String ?? "puzzlepiece.extension.fill",
             color: Self.color(named: info["CutoutAddonColor"] as? String), url: url,
             isBeta: info["CutoutAddonBeta"] as? Bool ?? false,
+            group: info["CutoutAddonGroup"] as? String,
             settingTitles: schema.flatMap { ($0["items"] as? [[String: Any]]) ?? [] }
                 .filter { ["toggle", "choice", "slider", "button"].contains($0["type"] as? String) }
                 .compactMap { $0["title"] as? String })
